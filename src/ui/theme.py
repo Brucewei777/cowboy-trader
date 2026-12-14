@@ -59,8 +59,9 @@ QLabel#cardTitle {{
 }}
 QLabel#muted {{ color: {TEXT_MUTED}; }}
 QLabel#dim {{ color: {TEXT_DIM}; }}
-QLabel#statName {{ color: {TEXT_DIM}; font-size: 12px; }}
-QLabel#statValue {{ color: {TEXT}; font-size: 14px; font-family: "{FONT_NUM}"; }}
+QLabel#statName {{ color: {TEXT_DIM}; font-size: 13px; }}
+QLabel#statValue {{ color: {TEXT}; font-size: 16px; font-family: "{FONT_NUM}"; }}
+QLabel#feedback {{ font-size: 12px; color: {TEXT_MUTED}; }}
 QFrame#topbar {{
     background-color: {PANEL};
     border-bottom: 1px solid {BORDER};
@@ -101,11 +102,13 @@ QPushButton#buyButton {{
     font-weight: 600; padding: 6px 12px;
 }}
 QPushButton#buyButton:hover {{ background-color: #FF5C70; }}
+QPushButton#buyButton:pressed {{ background-color: #C7354A; }}
 QPushButton#sellButton {{
     background-color: {DOWN}; border: none; color: #04120C;
     font-weight: 700; padding: 6px 12px;
 }}
 QPushButton#sellButton:hover {{ background-color: #26E09A; }}
+QPushButton#sellButton:pressed {{ background-color: #08A66A; }}
 QPushButton#primaryButton {{
     background-color: {ACCENT}; border: none; color: #06121F;
     font-weight: 700; padding: 6px 16px;

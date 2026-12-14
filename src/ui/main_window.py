@@ -232,19 +232,25 @@ class StockTraderUI(QMainWindow):
         layout.setContentsMargins(6, 8, 10, 8)
         layout.setSpacing(8)
 
+        top_row = QHBoxLayout()
+        top_row.setSpacing(8)
         book_card = Card("五档盘口")
         self.order_book = OrderBookWidget()
+        self.order_book.setMinimumHeight(200)
         book_card.add_row(self.order_book, 1)
-        layout.addWidget(book_card, 1)
+        book_card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        top_row.addWidget(book_card, 1)
 
         stats_card = Card("盘口统计")
         self.stats = StatPair([
             ("今开", "open"), ("最高", "high"), ("最低", "low"), ("昨收", "prev"),
             ("涨跌", "change"), ("振幅", "amplitude"), ("成交量(手)", "volume"),
             ("换手率", "turnover"),
-        ], columns=4)
+        ], columns=2)
         stats_card.add_row(self.stats)
-        layout.addWidget(stats_card)
+        stats_card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        top_row.addWidget(stats_card, 1)
+        layout.addLayout(top_row, 1)
 
         self.portfolio = PortfolioPanel()
         layout.addWidget(self.portfolio)
@@ -257,7 +263,6 @@ class StockTraderUI(QMainWindow):
         self.positions_panel = PositionsPanel("持仓")
         self.positions_panel.setFixedHeight(140)
         layout.addWidget(self.positions_panel)
-        layout.addStretch(1)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -536,32 +541,77 @@ class StockTraderUI(QMainWindow):
 
     def _do_trade(self, side: str, price: float, lots: int) -> bool:
         engine = self.market.engine
-        if engine is not None and self.config.enforce_price_limit:
-            if price > float(engine.limit_up) or price < float(engine.limit_down):
-                self._msg(f"价格超出涨跌停：{float(engine.limit_down):.2f} ~ "
-                          f"{float(engine.limit_up):.2f}")
-                return False
         master = self.market.master_account
-        value = Decimal(str(price))
-        ok = (master.buy(self.config.symbol, lots, value, self.market.engine)
-              if side == "BUY"
-              else master.sell(self.config.symbol, lots, value, self.market.engine))
-        if not ok:
-            self._msg("下单失败：资金或持仓不足 / 价格非法")
-            return False
         action = "买入" if side == "BUY" else "卖出"
-        self._msg(f"{action} {lots} 手 @ {price:.2f} 已提交")
+        lot = self.config.lot_size
+        quantity = int(lots) * lot
+
+        def reject(text: str) -> bool:
+            self._msg(text)
+            self.ticket.set_feedback(text, theme.GOLD)
+            return False
+
+        if engine is None:
+            return reject("行情未就绪")
+        if self.config.enforce_price_limit and (
+                price > float(engine.limit_up) or price < float(engine.limit_down)):
+            return reject(f"价格超出涨跌停：{float(engine.limit_down):.2f} ~ "
+                          f"{float(engine.limit_up):.2f}")
+        if side == "BUY":
+            need = Decimal(str(price)) * quantity
+            if master.cash < need:
+                return reject(f"资金不足：需 ¥{float(need):,.0f}，可用 ¥{float(master.cash):,.0f}")
+        elif master.tradable_stocks < quantity:
+            return reject(f"可卖不足：可卖 {master.tradable_stocks // lot} 手")
+
+        # 引擎按自增序号生成委托号，提交前可预知本笔委托号，用剩余量判断成交/挂单
+        order_id = f"{engine.next_order_id + 1:06d}"
+        value = Decimal(str(price))
+        ok = (master.buy(self.config.symbol, lots, value, engine)
+              if side == "BUY"
+              else master.sell(self.config.symbol, lots, value, engine))
+        if not ok:
+            reason = engine.last_reject_reason or "资金或持仓不足"
+            return reject(f"下单失败：{reason}")
+
+        resting_order = engine.orders.get(order_id)
+        rest_qty = int(resting_order.remaining) if resting_order is not None else 0
+        filled_qty = quantity - rest_qty
+        fills = [trade for trade in engine.trades
+                 if (trade.get("buy_id") if side == "BUY" else trade.get("sell_id")) == order_id]
+        avg_fill = (sum(float(trade["price"]) * trade["qty"] for trade in fills) / filled_qty
+                    if filled_qty and fills else price)
+        current = float(engine.current_price)
+        if filled_qty > 0 and rest_qty == 0:
+            self._msg(f"{action} {lots} 手已成交 @ {avg_fill:.2f}")
+            self.ticket.set_feedback(f"{action} {lots} 手已成交 @ {avg_fill:.2f}", theme.ACCENT)
+        elif filled_qty > 0:
+            self._msg(f"{action} {lots} 手：成交 {filled_qty} 股 @ {avg_fill:.2f}，"
+                      f"剩余 {rest_qty // lot} 手挂单 @ {price:.2f}")
+            self.ticket.set_feedback(
+                f"部分成交 {filled_qty // lot} 手，剩余 {rest_qty // lot} 手挂单", theme.ACCENT)
+        else:
+            self._msg(f"{action} {lots} 手 @ {price:.2f} 已挂单，等待成交（现价 {current:.2f}；"
+                      f"可点「现价」改价或到 交易→当前委托 撤单）")
+            self.ticket.set_feedback(
+                f"已挂单未成交（现价 {current:.2f}），可改价或撤单", theme.GOLD)
         return True
 
     def _buy_from_ticket(self) -> None:
         price, lots = self.ticket._parse()
-        if price is not None:
-            self.ticket.buy_clicked.emit(price, lots)
+        if price is None:
+            self.ticket.set_feedback("请输入有效的价格和数量（手）", theme.GOLD)
+            self._msg("请输入有效的价格和数量（手）")
+            return
+        self.ticket.buy_clicked.emit(price, lots)
 
     def _sell_from_ticket(self) -> None:
         price, lots = self.ticket._parse()
-        if price is not None:
-            self.ticket.sell_clicked.emit(price, lots)
+        if price is None:
+            self.ticket.set_feedback("请输入有效的价格和数量（手）", theme.GOLD)
+            self._msg("请输入有效的价格和数量（手）")
+            return
+        self.ticket.sell_clicked.emit(price, lots)
 
     def _on_cancel_order(self, order_id: str) -> None:
         if self.market.engine and self.market.engine.cancel_order(order_id):

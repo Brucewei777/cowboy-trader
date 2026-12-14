@@ -212,7 +212,7 @@ class OrderBookWidget(QWidget):
             rows_data.append((f"买{index}", price, qty, "bid"))
 
         max_qty = max([q for _n, _p, q, _s in rows_data] + [1])
-        painter.setFont(QFont(theme.FONT_UI, 10))
+        painter.setFont(QFont(theme.FONT_UI, 11))
         _text = painter
         for index, (name, price, qty, side) in enumerate(rows_data):
             y = header + index * row_h
@@ -223,18 +223,18 @@ class OrderBookWidget(QWidget):
                 painter.setPen(QPen(theme.qcolor(theme.BORDER), 1))
                 painter.drawLine(QPointF(0, y), QPointF(width, y))
                 painter.drawLine(QPointF(0, y + row_h), QPointF(width, y + row_h))
-                painter.setFont(QFont(theme.FONT_NUM, 13, QFont.Bold))
+                painter.setFont(QFont(theme.FONT_NUM, 14, QFont.Bold))
                 painter.setPen(theme.qcolor(color))
                 painter.drawText(QRectF(0, y, width * 0.45, row_h),
                                  Qt.AlignVCenter | Qt.AlignLeft, "现价")
                 painter.drawText(QRectF(0, y, width, row_h),
                                  Qt.AlignVCenter | Qt.AlignRight,
                                  f"{self._last:.2f}" if self._last else "--")
-                painter.setFont(QFont(theme.FONT_UI, 10))
+                painter.setFont(QFont(theme.FONT_UI, 11))
                 continue
             # 深度条（右侧）
             if qty > 0:
-                bar_width = width * 0.42 * (qty / max_qty)
+                bar_width = width * 0.38 * (qty / max_qty)
                 tint = theme.DOWN if side == "ask" else theme.UP
                 painter.fillRect(QRectF(width - bar_width, y + 1, bar_width,
                                         row_h - 2), theme.qcolor(tint, 26))
@@ -249,7 +249,7 @@ class OrderBookWidget(QWidget):
             elif side == "bid":
                 price_color = theme.UP
             painter.setPen(theme.qcolor(price_color))
-            painter.drawText(QRectF(0, y, width * 0.72, row_h),
+            painter.drawText(QRectF(0, y, width * 0.60, row_h),
                              Qt.AlignVCenter | Qt.AlignRight,
                              f"{price:.2f}" if price else "--")
             painter.setPen(theme.qcolor(theme.TEXT_DIM))
@@ -258,9 +258,9 @@ class OrderBookWidget(QWidget):
                              f"{qty:,}" if qty else "-")
 
         painter.setPen(theme.qcolor(theme.TEXT_MUTED))
-        painter.setFont(QFont(theme.FONT_UI, 9))
+        painter.setFont(QFont(theme.FONT_UI, 10))
         painter.drawText(QRectF(0, 0, width * 0.25, 14), Qt.AlignLeft, "档位")
-        painter.drawText(QRectF(0, 0, width * 0.72, 14), Qt.AlignRight, "价格")
+        painter.drawText(QRectF(0, 0, width * 0.60, 14), Qt.AlignRight, "价格")
         painter.drawText(QRectF(0, 0, width, 14), Qt.AlignRight, "数量(手)")
 
 
@@ -276,7 +276,7 @@ class PortfolioPanel(Card):
             ("今日盈亏", "today"), ("总收益率", "return"),
         ], columns=2)
         self.add_row(self.stat)
-        self.setFixedHeight(185)
+        self.setFixedHeight(205)
 
     def update_account(self, *, total, cash, market_value, position, tradable,
                        avg_cost, price, unrealized, today_pnl, total_return) -> None:
@@ -299,7 +299,7 @@ class TradeTicket(Card):
 
     def __init__(self, parent=None):
         super().__init__("交易", parent)
-        self.setFixedHeight(225)
+        self.setFixedHeight(245)
         self._price_step = 0.01
 
         def make_row(label: str, with_step: bool):
@@ -340,6 +340,7 @@ class TradeTicket(Card):
 
         amount_row, self.amount_edit, amount_minus, amount_plus = make_row("数量", True)
         self.amount_edit.setPlaceholderText("手")
+        self.amount_edit.setText("10")
         self.add_layout(amount_row)
 
         quick = QHBoxLayout()
@@ -364,6 +365,11 @@ class TradeTicket(Card):
         self.available_label = QLabel("可用 -- | 可卖 --")
         self.available_label.setObjectName("muted")
         self.add_row(self.available_label)
+
+        # 下单反馈（成交/挂单/失败原因）：独立于行情刷新，不会被下一 tick 覆盖
+        self.feedback_label = QLabel("")
+        self.feedback_label.setObjectName("feedback")
+        self.add_row(self.feedback_label)
 
         price_minus.clicked.connect(lambda: self._step_price(-1))
         price_plus.clicked.connect(lambda: self._step_price(1))
@@ -399,6 +405,10 @@ class TradeTicket(Card):
                  "ask": self._best_ask}.get(mode, 0.0)
         if value > 0:
             self.price_edit.setText(f"{value:.2f}")
+
+    def set_feedback(self, text: str, color: str = "") -> None:
+        self.feedback_label.setText(text)
+        self.feedback_label.setStyleSheet(f"color: {color or theme.TEXT_MUTED};")
 
     def _step_price(self, direction: int) -> None:
         try:
@@ -443,14 +453,14 @@ class TradeTicket(Card):
     def _emit_buy(self) -> None:
         price, lots = self._parse()
         if price is None:
-            self.available_label.setText("请输入有效的价格和数量（手）")
+            self.set_feedback("请输入有效的价格和数量（手）", theme.GOLD)
             return
         self.buy_clicked.emit(price, lots)
 
     def _emit_sell(self) -> None:
         price, lots = self._parse()
         if price is None:
-            self.available_label.setText("请输入有效的价格和数量（手）")
+            self.set_feedback("请输入有效的价格和数量（手）", theme.GOLD)
             return
         self.sell_clicked.emit(price, lots)
 

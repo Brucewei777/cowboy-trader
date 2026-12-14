@@ -29,7 +29,7 @@ import MainUI  # noqa: E402
 
 
 def main() -> int:
-    out_png = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs" / "ui_v5.png"
+    out_png = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs" / "ui_v9.png"
     window = MainUI.StockTraderUI()
     window.resize(1520, 1020)
     window.show()
@@ -73,23 +73,40 @@ def main() -> int:
           "| 冻结资金:", window.market.master_account.freeze_cash,
           "| 现金未变:", window.market.master_account.cash == cash_before)
 
-    # 非法输入
+    # 非法输入：点击买入按钮必须有持久反馈（不被下一 tick 刷新覆盖）
     window.ticket.price_edit.setText("")
     window.ticket.amount_edit.setText("")
-    window.ticket._emit_buy()
-    print("空输入提示:", window.ticket.available_label.text())
+    window.ticket.buy_button.click()
+    print("空输入点击买入反馈:", window.ticket.feedback_label.text())
+    window._refresh_all()
+    print("刷新后反馈仍在:", window.ticket.feedback_label.text())
 
-    # 手动买入 & 委托窗口
-    price = float(engine.current_price)
+    # 资金不足
+    window.ticket.price_edit.setText(f"{float(engine.current_price):.2f}")
+    window.ticket.amount_edit.setText("9999999")
+    window.ticket.buy_button.click()
+    print("资金不足反馈:", window.ticket.feedback_label.text())
+
+    # 低于现价的限价买单：应明确提示「已挂单」，而不是看起来没反应
+    price = max(float(engine.limit_down), float(engine.current_price) - 0.30)
     window.ticket.price_edit.setText(f"{price:.2f}")
     window.ticket.amount_edit.setText("10")
-    cash_before = window.market.master_account.cash
-    window._on_buy(price, 10)
-    print(f"手动买入 10 手：cash {cash_before} -> {window.market.master_account.cash}")
+    window.ticket.buy_button.click()
+    print("挂单反馈:", window.ticket.feedback_label.text(), "|", window.message_label.text())
     window._show_orders_dialog()
     print("当前委托窗口行数:", window.orders_dialog.table.rowCount())
     window._cancel_all_orders()
     print("全部撤单后委托行数:", window.orders_dialog.table.rowCount())
+
+    # 对手价买入（卖一 + 0.01）：立即成交
+    ask = float(engine.best_ask_price() or engine.current_price)
+    price = min(float(engine.limit_up), round(ask + 0.01, 2))
+    window.ticket.price_edit.setText(f"{price:.2f}")
+    window.ticket.amount_edit.setText("10")
+    cash_before = window.market.master_account.cash
+    window.ticket.buy_button.click()
+    print("对手价买入反馈:", window.ticket.feedback_label.text(), "|", window.message_label.text())
+    print(f"cash {cash_before} -> {window.market.master_account.cash}")
 
     # 成交窗口
     window._show_trades_dialog()
