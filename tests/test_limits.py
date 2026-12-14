@@ -102,10 +102,13 @@ def test_intraday_session_is_half_hour_and_minute_volumes():
     engine.submit_order("SELL", Decimal("7.05"), 100, str(seller.user_id))
     engine.submit_order("BUY", Decimal("7.05"), 100, str(buyer.user_id))
     assert engine.minute_volumes[0] == 100
+    assert engine.minute_closes[0] == 7.05
 
     for _ in range(5):                # 5 × 12s = 60s → 09:31
         engine.tick()
     engine.submit_order("SELL", Decimal("7.06"), 200, str(seller.user_id))
     engine.submit_order("BUY", Decimal("7.06"), 200, str(buyer.user_id))
     assert engine.minute_volumes[1] == 200
+    assert engine.minute_closes[1] == 7.06
+    assert engine.minute_closes[2] is None      # 该分钟尚无成交
     assert sum(engine.minute_volumes) == 300

@@ -372,9 +372,6 @@ class StockTraderUI(QMainWindow):
 
     def _update_charts(self) -> None:
         engine = self.market.engine
-        series = [(point["day"], float(point["close"])) for point in engine.price_path]
-        index_series = [(point["day"], float(point["close"]))
-                        for point in self.market.index.path if point["day"] is not None]
         # 固定交易时段：9:30 开始、按配置的 trade_minutes 收盘；一开始就把收盘时间画在轴上
         if engine.sim_start is not None:
             session_start = engine.sim_start
@@ -383,12 +380,40 @@ class StockTraderUI(QMainWindow):
             today = datetime.today()
             session_start = datetime(today.year, today.month, today.day, 9, 30)
             session_end = session_start + timedelta(minutes=engine.trade_minutes)
+
+        # 分时折线只画「每分钟结束时的成交价」：每个完整分钟一个点（09:31、09:32…），
+        # 不是每个 tick 一个点。当前未走完的分钟要等收盘后才出现新点。
+        series = []
+        index_series = []
+        if engine.sim_start is not None and engine.sim_time is not None:
+            elapsed = (engine.sim_time - engine.sim_start).total_seconds()
+            completed = min(int(elapsed // 60), len(engine.minute_closes))
+            prev_close = float(engine.close_price or engine.open_price)
+            for i in range(completed):
+                close = engine.minute_closes[i]
+                if close is None:                # 该分钟没有成交：沿用上一分钟收盘
+                    close = prev_close
+                series.append((engine.sim_start + timedelta(minutes=i + 1),
+                               float(close)))
+                prev_close = float(close)
+            # 大盘同样按分钟取该分钟最后一点，和个股折线一一对应
+            path = [point for point in self.market.index.path
+                    if point["day"] is not None]
+            pointer = 0
+            for i in range(completed):
+                end_time = engine.sim_start + timedelta(minutes=i + 1)
+                while pointer + 1 < len(path) and path[pointer + 1]["day"] <= end_time:
+                    pointer += 1
+                if path and path[pointer]["day"] <= end_time:
+                    index_series.append((end_time, float(path[pointer]["close"])))
+
         self.intraday_chart.set_data(series, index_series,
                                      float(engine.open_price),
                                      f"分时 · {self.config.symbol}",
                                      session_start=session_start,
                                      session_end=session_end,
                                      prev_close=float(engine.close_price),
+                                     current_price=float(engine.current_price),
                                      minute_volumes=[v / self.config.lot_size
                                                      for v in engine.minute_volumes])
         if self.recent_kline is not None and len(self.recent_kline):

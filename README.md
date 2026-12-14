@@ -3,12 +3,12 @@
 单机模拟交易游戏：玩家在一个由 5 万个 AI 账户构成的限价订单簿市场里交易单只股票（600778），
 用 PySide6 展示分时图、K 线、五档盘口和资产。
 
-> 状态：**V3.9：分时图加入按分钟统计的成交量柱；交易时段改为 09:30–10:00（半小时）**。
+> 状态：**V3.10：分时折线改为每分钟一个点（该分钟最后一笔成交价），不再每个 tick 一个点**。
 > - 升级前分析：[docs/PROJECT_ANALYSIS.md](docs/PROJECT_ANALYSIS.md)
 > - 升级计划与进度：[docs/UPGRADE_PLAN.md](docs/UPGRADE_PLAN.md)
 > - AI 行为设计：[docs/AI_BEHAVIOR.md](docs/AI_BEHAVIOR.md)
 > - UI 设计说明：[docs/UI.md](docs/UI.md)
-> - 最新界面截图：[docs/ui_v11.png](docs/ui_v11.png)
+> - 最新界面截图：[docs/ui_v12.png](docs/ui_v12.png)
 > - V1 原代码归档：[legacy/v1](legacy/v1)
 
 ## 快速开始
@@ -47,7 +47,7 @@ cd src
 VWAP 短线客行为、纯订单流下无全局价格锚、AI 散户行为（活跃度 U 型、追涨、羊群、处置效应、恐慌、注意力、彩票偏好、流动性约束）；
 随机长序列下的货币与股票守恒；5 万账户市场初始化与风险画像分配；存档/读档。
 
-UI 冒烟测试与截图：`cd .. && .venv\Scripts\python.exe scripts\capture_ui.py`（离屏运行，输出 `docs/ui_v11.png`）。
+UI 冒烟测试与截图：`cd .. && .venv\Scripts\python.exe scripts\capture_ui.py`（离屏运行，输出 `docs/ui_v12.png`）。
 
 ## 目录
 
@@ -96,6 +96,7 @@ legacy/             V1 原代码归档；src 中原型文件说明
   （QPainter，单次刷新 3~6ms，旧版 254ms）、五档深度条与盘口统计**左右并排**、资产/盈亏、
   下单面板（步进/快捷手数/买一现价卖一/**下单反馈**）、持仓、开始暂停/保存读取、快捷键（Space/F1/F2/Ctrl+S/Ctrl+O）。
   交易价格输入**不随行情 tick 跳动**。分时图**一开始就显示完整交易时段（09:30–10:00）与收盘时间**，
+  折线**每分钟一个点**（该分钟最后一笔成交价，09:31、09:32…；未走完的分钟不出点），
   下方按分钟绘制成交量柱，未交易的未来时段用淡色遮罩区分。详见 [docs/UI.md](docs/UI.md)。
 
 ## 环境说明

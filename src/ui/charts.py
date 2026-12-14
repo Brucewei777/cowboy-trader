@@ -163,12 +163,14 @@ class IntradayChart(ChartBase):
         self._session_start: Optional[datetime] = None
         self._session_end: Optional[datetime] = None
         self._minute_volumes: List[float] = []
+        self._current_price = 0.0
 
     def set_data(self, series, index_series, open_price: float, title: str = "",
                  session_start: Optional[datetime] = None,
                  session_end: Optional[datetime] = None,
                  prev_close: Optional[float] = None,
-                 minute_volumes: Optional[Sequence[float]] = None) -> None:
+                 minute_volumes: Optional[Sequence[float]] = None,
+                 current_price: Optional[float] = None) -> None:
         self._series = list(series)
         self._index_series = list(index_series)
         self._open_price = float(open_price or 0.0)
@@ -176,6 +178,7 @@ class IntradayChart(ChartBase):
         self._session_start = session_start
         self._session_end = session_end
         self._minute_volumes = list(minute_volumes or [])
+        self._current_price = float(current_price or 0.0)
         if title:
             self._title = title
         if session_start is not None and session_end is not None:
@@ -220,8 +223,10 @@ class IntradayChart(ChartBase):
 
         # 纵轴以昨收为中心对称展开：昨收永远在价格区垂直中间，涨跌幅度视觉上对称
         reference = self._prev_close or self._open_price or 1.0
-        if len(self._series) >= 2:
+        if self._series:
             prices = [p for _t, p in self._series] + [reference]
+            if self._current_price > 0:
+                prices.append(self._current_price)
             max_dev = max(abs(p - reference) for p in prices)
             span = max(max_dev * 1.15, reference * 0.01)
         else:
@@ -272,7 +277,7 @@ class IntradayChart(ChartBase):
         # 分钟成交量柱（下方子图）
         self._draw_minute_volume(painter, vol_rect, x_of, t0, total, reference, duration_min)
 
-        if len(self._series) < 2:
+        if not self._series:
             _text(painter, price_rect.center().x(), price_rect.center().y(),
                   "等待开盘…", theme.TEXT_MUTED, 10, align="center")
             return
@@ -331,8 +336,8 @@ class IntradayChart(ChartBase):
             _text(painter, plot.right() - 4, y_open - 4, f"昨收 {reference:.2f}",
                   theme.TEXT_DIM, 9, align="right")
 
-        # 最新价标记
-        last_price = self._series[-1][1]
+        # 最新价标记：用实时价（分时折线的最后一个点是上一分钟收盘价）
+        last_price = self._current_price or self._series[-1][1]
         y_last = y_of(last_price)
         up = last_price >= reference if reference else True
         color = theme.UP if up else theme.DOWN
@@ -370,12 +375,16 @@ class IntradayChart(ChartBase):
         """分时图下方：每分钟成交量柱（单位：手），红/绿按该分钟收盘相对上一分钟涨跌。"""
         n = max(duration_min, len(self._minute_volumes), 1)
         volumes = list(self._minute_volumes) + [0] * max(0, n - len(self._minute_volumes))
-        # 每分钟收盘价（由分时价格序列取该分钟最后一个点）
+        # 每分钟收盘价：分时序列的点是「分钟结束价」，时间 t = 该分钟结束时刻
         closes: List[Optional[float]] = [None] * n
         for t, price in self._series:
-            idx = int((t - t0).total_seconds() // 60)
-            idx = max(0, min(idx, n - 1))
-            closes[idx] = float(price)
+            idx = int(round((t - t0).total_seconds() / 60.0)) - 1
+            if 0 <= idx < n:
+                closes[idx] = float(price)
+        # 当前未走完的分钟用实时价着色
+        current_idx = len(self._series)
+        if 0 <= current_idx < n and self._current_price > 0:
+            closes[current_idx] = float(self._current_price)
         colors: List[str] = []
         prev: Optional[float] = reference
         last_close: Optional[float] = None
@@ -384,7 +393,12 @@ class IntradayChart(ChartBase):
             if close is None:
                 colors.append(theme.TEXT_MUTED)
             else:
-                colors.append(theme.UP if (prev is None or close >= prev) else theme.DOWN)
+                if prev is None or close > prev:
+                    colors.append(theme.UP)
+                elif close < prev:
+                    colors.append(theme.DOWN)
+                else:
+                    colors.append(theme.TEXT_DIM)
                 prev = close
                 last_close = close
 
