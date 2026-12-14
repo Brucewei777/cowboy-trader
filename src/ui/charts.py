@@ -372,20 +372,18 @@ class IntradayChart(ChartBase):
 
     def _draw_volume_bars(self, painter, rect: QRectF, x_of, t0: datetime,
                           total: float, reference: float) -> None:
-        """分时图下方：每 10 个 tick 一根成交量柱（单位：手），红/绿按该段收盘相对上一段涨跌。"""
+        """分时图下方：每 10 个 tick 一根固定量柱（单位：手）。
+        只画已经走完的 10 tick 段；当前未走完的段不画柱子、也不显示临时点。"""
         n = max(len(self._bucket_volumes), 1)
         volumes = list(self._bucket_volumes)
         bucket_seconds = max(total / n, 1.0)
-        # 每个聚合点的收盘价（分时序列的点是「每 10 个 tick 结束时的成交价」）
+        displayed = min(len(self._series), n)      # 已完成的聚合段数量
+        # 每个已完成聚合段的收盘价（分时序列的点是「每 10 tick 结束时的成交价」）
         closes: List[Optional[float]] = [None] * n
         for t, price in self._series:
             idx = int(round((t - t0).total_seconds() / bucket_seconds)) - 1
             if 0 <= idx < n:
                 closes[idx] = float(price)
-        # 当前未走完的聚合段用实时价着色
-        current_idx = len(self._series)
-        if 0 <= current_idx < n and self._current_price > 0:
-            closes[current_idx] = float(self._current_price)
         colors: List[str] = []
         prev: Optional[float] = reference
         last_close: Optional[float] = None
@@ -408,17 +406,19 @@ class IntradayChart(ChartBase):
         painter.drawLine(QPointF(rect.left(), rect.bottom()),
                          QPointF(rect.right(), rect.bottom()))
         _text(painter, rect.left(), rect.top() + 8, "成交量(手)", theme.TEXT_MUTED, 9, align="left")
-        max_vol = max(volumes + [1.0])
-        if any(vol > 0 for vol in volumes):
+        shown_volumes = volumes[:displayed]
+        max_vol = max(shown_volumes + [1.0])
+        if any(vol > 0 for vol in shown_volumes):
             _text(painter, rect.right(), rect.top() + 8, f"最大 {max_vol:,.0f}",
                   theme.TEXT_MUTED, 9, align="right")
 
         slot = rect.width() / n
-        bar_w = max(2.0, slot * 0.62)
+        bar_w = max(1.5, slot * 0.62)
         top = rect.top() + 12
         height = max(rect.height() - 14, 6.0)
         painter.setPen(Qt.NoPen)
-        for i, vol in enumerate(volumes):
+        for i in range(displayed):
+            vol = volumes[i]
             if vol <= 0:
                 continue
             h = height * (vol / max_vol)

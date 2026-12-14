@@ -199,10 +199,11 @@ class MarketConfig:
 
     # ---------- 交易时间 ----------
     trade_minutes: float = 30.0          # 交易时段 09:30–10:00（半小时）
-    ticks_per_day: int = 1800            # 每个 tick 模拟 1 秒；150 个 UI 帧/天，每帧跑 12 tick
-    day_real_seconds: float = 120.0
-    chart_point_ticks: int = 10          # 分时图每 10 个 tick 画一个点 + 一根成交量柱（共 180 个）
-    ticks_per_frame: int = 12            # UI 每次 800ms 定时器推进的 tick 数
+    ticks_per_day: int = 1800            # 每 tick 模拟 1 秒；一个交易日现实时长 30 分钟（1800 秒）
+    day_real_seconds: float = 1800.0     # 现实时间 30 分钟/天（与 09:30–10:00 一一对应）
+    chart_point_ticks: int = 10          # 分时图每 10 个 tick（10 秒）画一个固定点 + 一根固定量柱（180 个）
+    ticks_per_frame: int = 1             # UI 每 1 秒推进 1 个 tick（不做批量加速）
+    ui_timer_ms: int = 1000
 
     # ---------- AI 订单流 ----------
     accounts_per_tick: int = 125         # 1800 tick × 125 = 22.5 万次采样/天（与旧版一致）

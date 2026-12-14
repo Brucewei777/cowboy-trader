@@ -29,7 +29,7 @@ import MainUI  # noqa: E402
 
 
 def main() -> int:
-    out_png = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs" / "ui_v13.png"
+    out_png = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs" / "ui_v14.png"
     window = MainUI.StockTraderUI()
     window.resize(1520, 1020)
     window.show()
@@ -44,11 +44,14 @@ def main() -> int:
           "| 天数:", window.day_label.text())
     print("刷新耗时: %.1f ms" % window.refresh_cost_ms)
 
-    # 开始交易并推进 60 个 tick
+    # 开始交易并推进 60 个 tick，同时验证「每 10 个 tick 才形成一个固定点」
     window._toggle_trading()
-    for _ in range(60):
+    for tick in range(1, 61):
         window.market.run_market()
         window._refresh_all()
+        if tick in (9, 10, 19, 20):
+            print(f"tick {tick}: 分时点数={len(window.intraday_chart._series)}"
+                  f"（10 的倍数时才 +1）")
     print("\n== 推进 60 tick ==")
     print("价格:", window.price_label.text(), window.change_label.text(),
           "| 成交量(手):", window.stats.values["volume"].text(),
@@ -114,8 +117,8 @@ def main() -> int:
     window.orders_dialog.close()
     window.trades_dialog.close()
 
-    # 一天结束
-    window.elapsed = timedelta(minutes=10)
+    # 一天结束（现实 30 分钟/天）
+    window.elapsed = timedelta(minutes=31)
     window._on_tick()
     print("\n== 换日 ==")
     print("天数:", window.day_label.text(), "| 新开盘价:", window.market.engine.open_price,

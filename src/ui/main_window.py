@@ -508,7 +508,7 @@ class StockTraderUI(QMainWindow):
         else:
             self._msg("继续交易")
         self.start_time = datetime.now()
-        self.timer.start(800)
+        self.timer.start(getattr(self.config, "ui_timer_ms", 1000))
         self.running = True
         self.start_button.setText("暂停")
 
@@ -521,7 +521,7 @@ class StockTraderUI(QMainWindow):
     def _on_tick(self) -> None:
         try:
             engine = self.market.engine
-            # 1800 tick/天、现实 120 秒/天、定时器 800ms：每帧推进 12 个 tick
+            # 1 tick = 1 秒真实时间；默认每帧只推进 1 个 tick（1800 秒/天）
             remaining = max(0, self.config.ticks_per_day - engine.tick_count)
             batch = min(max(1, self.config.ticks_per_frame), remaining)
             for _ in range(batch):
@@ -533,7 +533,8 @@ class StockTraderUI(QMainWindow):
             self._msg(f"运行异常：{exc}")
             QMessageBox.critical(self, "运行异常", str(exc))
             return
-        if self._elapsed_seconds() >= self.market.engine.time_span * 60:
+        if (self.market.engine.tick_count >= self.config.ticks_per_day
+                or self._elapsed_seconds() >= self.market.engine.time_span * 60):
             self._end_day()
 
     def _end_day(self) -> None:
