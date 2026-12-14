@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from decimal import Decimal
+from pathlib import Path
 from typing import Dict, Tuple
 
 
@@ -213,7 +214,9 @@ class MarketConfig:
 
     # ---------- 数据文件 ----------
     history_file: str = "original_data.pkl"
-    save_file: str = "cowboy_save.pkl"
+    # 存档放在项目根目录的 saves/ 下（src 目录在某些机器上没有新建文件权限）
+    save_file: str = field(default_factory=lambda: str(
+        Path(__file__).resolve().parent.parent / "saves" / "cowboy_save.pkl"))
 
     # ---------- 随机种子 ----------
     seed: int = 20261214

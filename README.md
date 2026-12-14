@@ -3,10 +3,12 @@
 单机模拟交易游戏：玩家在一个由 5 万个 AI 账户构成的限价订单簿市场里交易单只股票（600778），
 用 PySide6 展示分时图、K 线、五档盘口和资产。
 
-> 状态：**V3.1：散户行为画像（处置效应/注意力/彩票偏好/羊群/摊薄）+ 大盘指数 + 订单生命周期已完成，进入 UI 重写与性能阶段**。
+> 状态：**V3.2：专业交易终端 UI 完成（深色主题、自绘图表、委托/成交/持仓、撤单、存档、快捷键）**。
 > - 升级前分析：[docs/PROJECT_ANALYSIS.md](docs/PROJECT_ANALYSIS.md)
 > - 升级计划与进度：[docs/UPGRADE_PLAN.md](docs/UPGRADE_PLAN.md)
 > - AI 行为设计：[docs/AI_BEHAVIOR.md](docs/AI_BEHAVIOR.md)
+> - UI 设计说明：[docs/UI.md](docs/UI.md)
+> - 最新界面截图：[docs/ui_v4.png](docs/ui_v4.png)
 > - V1 原代码归档：[legacy/v1](legacy/v1)
 
 ## 快速开始
@@ -41,7 +43,9 @@ cd src
 覆盖：撮合价格-时间优先/部分成交/多档穿价/撤单/盘口排序；账户冻结/成交/撤单/T+1/持仓成本与已实现盈亏；
 订单生命周期（用户挂单索引/撤单释放/被动成交清理）；大盘指数每 tick 幅度与日线；
 AI 散户行为（活跃度 U 型、追涨、羊群、处置效应、恐慌、注意力、彩票偏好、流动性约束）；
-随机长序列下的货币与股票守恒；5 万账户市场初始化；存档与 UI 相关接口兼容。
+随机长序列下的货币与股票守恒；5 万账户市场初始化；存档/读档。
+
+UI 冒烟测试与截图：`cd .. && .venv\Scripts\python.exe scripts\capture_ui.py`（离屏运行，输出 `docs/ui_v4.png`）。
 
 ## 目录
 
@@ -50,10 +54,12 @@ src/                运行代码
   config.py         所有可调参数（唯一配置入口，含画像/指数/情绪参数）
   DealMaker.py      限价订单簿 + 撮合引擎 + 用户挂单索引（价格由订单流产生）
   TradingAccount.py 账户账务（冻结/成交/撤单/日结，单一事实源）
-  TradingModel.py   AI 画像决策（追涨/抄底/噪声/价值/机构）、报价、尺寸、追价
+  TradingModel.py   AI 画像决策（追涨/处置效应/彩票/羊群/抄底/噪声/机构）、报价、尺寸、追价
   MarketIndex.py    大盘指数（每 tick ±0.02% 随机变化）
   Market.py         市场（5 万账户、画像分配、指数/情绪/消息、订单生命周期、存档）
-  MainUI.py         PySide6 界面（顶部显示大盘/情绪/消息；V3 UI 重写中）
+  MainUI.py         入口（python MainUI.py）
+  ui/               专业终端界面：theme.py（主题）、charts.py（自绘分时/K线）、
+                    widgets.py（盘口/资产/下单/委托成交持仓）、main_window.py（主窗口）
   Tools.py          Decimal / 交易日工具
   original_data.pkl 600778 的 60 根日 K（2025-10-16 ~ 2026-01-09）
 tests/              pytest 回归测试
@@ -78,6 +84,9 @@ legacy/             V1 原代码归档；src 中原型文件说明
 - **账务单一事实源**：下单冻结 / 成交 / 撤单 / 日结 四个动作更新资金与持仓，
   订单簿与账户不允许各自为政；货币与股票守恒由测试保证。
 - **收盘顺序**：先撤掉全部委托释放冻结，再做 T+1 日结（修复 V1 的结算顺序 bug）。
+- **专业交易终端 UI**：深色主题、自绘分时/K线（QPainter，单次刷新 3~16ms，旧版 254ms）、
+  五档深度条、资产/盈亏、下单面板（步进/快捷手数）、委托/成交/持仓页签、撤单/全撤、
+  开始暂停/保存读取、快捷键（Space/F1/F2/F5）。详见 [docs/UI.md](docs/UI.md)。
 
 ## 环境说明
 

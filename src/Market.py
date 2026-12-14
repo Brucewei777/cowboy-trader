@@ -397,6 +397,7 @@ class ShareMarket:
     def save(self, path: Optional[str] = None) -> str:
         cfg = self.config
         target = Path(path) if path else Path(cfg.save_file)
+        target.parent.mkdir(parents=True, exist_ok=True)
         with open(target, "wb") as f:
             pickle.dump({
                 "version": 3,
@@ -413,12 +414,17 @@ class ShareMarket:
             }, f, protocol=pickle.HIGHEST_PROTOCOL)
         return str(target)
 
-    def _load_saved_data(self) -> None:
-        path = self._data_path(self.config.save_file)
-        if path is None:
-            return
-        with open(path, "rb") as f:
+    def load(self, path: Optional[str] = None) -> bool:
+        """读取存档（账户、进度、指数、情绪）。成功返回 True。"""
+        target = Path(path) if path else self._data_path(self.config.save_file)
+        if target is None or not Path(target).exists():
+            return False
+        with open(target, "rb") as f:
             data = pickle.load(f)
+        self._restore(data)
+        return True
+
+    def _restore(self, data: dict) -> None:
         self.date_index = data.get("date_index", self.date_index)
         self.date_array = data.get("date_array", [])
         self.accounts = data.get("accounts", {})
@@ -431,6 +437,13 @@ class ShareMarket:
         self.news_log = data.get("news_log", [])
         self.ai_accounts_keys = [key for key in self.accounts.keys()
                                  if not self.master_account or key != str(self.master_account.user_id)]
+
+    def _load_saved_data(self) -> None:
+        path = self._data_path(self.config.save_file)
+        if path is None:
+            return
+        with open(path, "rb") as f:
+            self._restore(pickle.load(f))
 
     def destroy_market(self) -> str:
         return self.save()
