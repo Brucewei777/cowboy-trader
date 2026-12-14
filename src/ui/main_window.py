@@ -522,7 +522,7 @@ class StockTraderUI(QMainWindow):
     def _on_tick(self) -> None:
         try:
             engine = self.market.engine
-            # 1 tick = 1 秒真实时间；默认每帧只推进 1 个 tick（1800 秒/天）
+            # 1 tick = 1.5 秒真实时间；默认每帧只推进 1 个 tick（1200 tick × 1.5s = 1800 秒/天）
             remaining = max(0, self.config.ticks_per_day - engine.tick_count)
             batch = min(max(1, self.config.ticks_per_frame), remaining)
             for _ in range(batch):

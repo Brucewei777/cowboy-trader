@@ -188,7 +188,7 @@ class MarketConfig:
     # ---------- 大盘指数 ----------
     index_base: float = 3200.0
     index_tick_pct: float = 0.0002       # 每个 tick 在 ±0.02% 内均匀变化
-    index_trend_ticks: int = 120         # 指数趋势回看 120 tick（约 2 分钟模拟时间）
+    index_trend_ticks: int = 80          # 指数趋势回看 80 tick（约 2 分钟模拟时间）
     index_display_digits: int = 2
 
     # ---------- 价格与规则 ----------
@@ -201,24 +201,26 @@ class MarketConfig:
 
     # ---------- 交易时间 ----------
     trade_minutes: float = 30.0          # 交易时段 09:30–10:00（半小时）
-    ticks_per_day: int = 1800            # 每 tick 模拟 1 秒；一个交易日现实时长 30 分钟（1800 秒）
+    ticks_per_day: int = 1200            # 每 tick 模拟 1.5 秒；一个交易日现实时长 30 分钟（1800 秒）
     day_real_seconds: float = 1800.0     # 现实时间 30 分钟/天（与 09:30–10:00 一一对应）
-    chart_point_ticks: int = 10          # 分时图每 10 个 tick（10 秒）画一个固定点 + 一根固定量柱（180 个）
-    ticks_per_frame: int = 1             # UI 每 1 秒推进 1 个 tick（不做批量加速）
-    ui_timer_ms: int = 1000
+    chart_point_ticks: int = 10          # 分时图每 10 个 tick（15 秒）画一个固定点 + 一根固定量柱（120 个）
+    ticks_per_frame: int = 1             # UI 每 1.5 秒推进 1 个 tick（不做批量加速）
+    ui_timer_ms: int = 1500
 
     # ---------- AI 订单流 ----------
-    accounts_per_tick: int = 125         # 1800 tick × 125 = 22.5 万次采样/天（与旧版一致）
+    accounts_per_tick: int = 188         # 1200 tick × 188 ≈ 22.6 万次采样/天（与旧版一致）
     size_pct_base: float = 0.008         # 单笔仓位 = base × 风险档 × 画像倍数
     size_pct_max: float = 0.06
     risk_weights: Tuple[float, ...] = (0.01, 0.05, 0.12, 0.35, 0.47)
 
-    # 日内活跃度：开盘 5 分钟 / 收盘前 5 分钟明显活跃，其余时段很清淡（曲线按全天均值=1 归一）
+    # 日内活跃度：开盘 5 分钟 / 收盘前 5 分钟明显活跃，其余时段很清淡；
+    # 高活跃与清淡之间用平滑过渡（activity_ramp_minutes）逐渐变化；曲线按全天均值=1 归一。
     activity_open_boost: float = 2.2
     activity_close_boost: float = 2.2
     activity_mid: float = 0.20            # 中间时段的活跃度（相对高活跃时段）
     activity_open_minutes: float = 5.0    # 开盘活跃窗口（分钟）
     activity_close_minutes: float = 5.0   # 收盘前活跃窗口（分钟）
+    activity_ramp_minutes: float = 4.0    # 高活跃 ↔ 清淡的平滑过渡时长（分钟）
 
     # 涨跌停时的 AI 行为
     limit_up_activity: float = 0.10       # 涨停时整体成交活跃度大幅降低（普通画像约剩 10%）
@@ -229,7 +231,7 @@ class MarketConfig:
     # 所有画像共有的「价格偏离开盘价」回归强度（负=均值回归，抑制单边）
     # 价格只由订单流决定：不再有「相对参考价/昨收」的全局回归项。
     # AI 的参考价 EMA 只用于各画像自身的短线动量/反转判断（见 TradingModel._signals）。
-    reference_ema_alpha: float = 0.003      # 参考价 EMA 更新速度（约每 5~6 分钟模拟时间跟上新价位）
+    reference_ema_alpha: float = 0.0045     # 参考价 EMA 更新速度（约每 5~6 分钟模拟时间跟上新价位）
     # 日内短线投机客判断「相对当日 VWAP 偏离」的归一化尺度（0.8% 视为满分）
     vwap_dev_scale: float = 0.8
 
@@ -256,15 +258,15 @@ class MarketConfig:
     stale_cancel_per_tick: int = 300
 
     # 情绪：由大盘 tick 收益、个股涨跌、消息共同驱动
-    sentiment_decay: float = 0.9913
+    sentiment_decay: float = 0.987
     sentiment_index_weight: float = 8.0
     sentiment_stock_weight: float = 4.0
 
     # 突发消息（只影响 AI 情绪，不改指数本身）
-    news_prob_per_tick: float = 0.000125   # 约 0.2 条/天（1800 tick）
+    news_prob_per_tick: float = 0.0001875   # 约 0.225 条/天（1200 tick）
     news_strength: float = 0.9
-    news_decay_ticks: int = 360            # 消息影响约 6 分钟模拟时间
-    news_drift_per_tick: float = 0.0017    # 消息存在期间每 tick 给情绪加的方向性漂移
+    news_decay_ticks: int = 240            # 消息影响约 6 分钟模拟时间
+    news_drift_per_tick: float = 0.0025    # 消息存在期间每 tick 给情绪加的方向性漂移
 
     # ---------- 画像 ----------
     personas: Dict[str, PersonaSpec] = field(

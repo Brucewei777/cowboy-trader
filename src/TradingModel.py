@@ -57,21 +57,42 @@ class TradingModel:
         self._activity_curve = self._build_activity_curve()
 
     # ------------------------------------------------------------------ 日内活跃度
+    @staticmethod
+    def _smoothstep(t: float) -> float:
+        """平滑过渡函数 3t²-2t³（t∈[0,1]，两端斜率为 0）。"""
+        t = clip(t, 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+
     def _build_activity_curve(self):
-        """开盘 5 分钟 / 收盘前 5 分钟高度活跃，其余时段很清淡；曲线按全天均值=1 归一。"""
+        """开盘 5 分钟 / 收盘前 5 分钟高度活跃，其余时段很清淡，中间用平滑过渡（不是突变）；
+        曲线按全天均值=1 归一。"""
         cfg = self.config
         total_minutes = max(float(cfg.trade_minutes), 1e-6)
         open_frac = min(0.5, max(0.0, cfg.activity_open_minutes / total_minutes))
         close_frac = min(0.5, max(0.0, cfg.activity_close_minutes / total_minutes))
+        ramp_frac = min(0.5, max(1e-6, cfg.activity_ramp_minutes / total_minutes))
+        # 两段过渡不能互相重叠
+        ramp_frac = min(ramp_frac, max(0.0, 0.5 * (1.0 - max(open_frac, close_frac))))
+        mid = cfg.activity_mid
+        close_start = 1.0 - close_frac
         values = []
         for i in range(self.CURVE_STEPS + 1):
             x = i / self.CURVE_STEPS
-            if x < open_frac:
-                raw = cfg.activity_open_boost
-            elif x > 1.0 - close_frac:
-                raw = cfg.activity_close_boost
-            else:
-                raw = cfg.activity_mid
+            # 开盘权重：开盘窗口内=1，窗口后 ramp 内平滑降到 0
+            open_w = 0.0
+            if x <= open_frac:
+                open_w = 1.0
+            elif ramp_frac > 0 and x < open_frac + ramp_frac:
+                open_w = 1.0 - self._smoothstep((x - open_frac) / ramp_frac)
+            # 收盘权重：收盘前窗口=1，窗口前 ramp 内从 0 平滑升到 1
+            close_w = 0.0
+            if x >= close_start:
+                close_w = 1.0
+            elif ramp_frac > 0 and x > close_start - ramp_frac:
+                close_w = self._smoothstep((x - (close_start - ramp_frac)) / ramp_frac)
+            raw = (mid
+                   + (cfg.activity_open_boost - mid) * open_w
+                   + (cfg.activity_close_boost - mid) * close_w)
             values.append(raw)
         mean = sum(values) / len(values)
         return tuple(v / mean for v in values)

@@ -29,7 +29,7 @@ import MainUI  # noqa: E402
 
 
 def main() -> int:
-    out_png = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs" / "ui_v16.png"
+    out_png = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs" / "ui_v17.png"
     window = MainUI.StockTraderUI()
     window.resize(1520, 1020)
     window.show()
@@ -132,7 +132,7 @@ def main() -> int:
 
     # 读档后继续交易，并测试「把价格拉高后 AI 报价是否围绕新价位」
     window._toggle_trading()
-    for _ in range(420):
+    for _ in range(600):
         window.market.run_market()
         window._refresh_all()
     for _ in range(10):

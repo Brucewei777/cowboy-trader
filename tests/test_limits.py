@@ -87,8 +87,8 @@ def test_daily_limits_reset_from_previous_close():
 
 
 def test_intraday_session_half_hour_and_bucket_aggregation():
-    """时段 09:30–10:00；1800 tick/天；每 10 个 tick 聚合一个分时点 + 一根量柱。"""
-    cfg = MarketConfig(open_price=Decimal("7.05"), trade_minutes=30, ticks_per_day=1800)
+    """时段 09:30–10:00；1200 tick/天（每 tick 1.5 秒）；每 10 个 tick 聚合一个分时点 + 一根量柱。"""
+    cfg = MarketConfig(open_price=Decimal("7.05"), trade_minutes=30, ticks_per_day=1200)
     engine = StockMatchingEngine(cfg, open_price=Decimal("7.05"),
                                  prev_close=Decimal("7.05"))
     engine.initialize_data()
@@ -96,9 +96,9 @@ def test_intraday_session_half_hour_and_bucket_aggregation():
     assert engine.sim_end.strftime("%H:%M") == "10:00"
     assert engine.sim_end - engine.sim_start == timedelta(minutes=30)
     assert engine.chart_point_ticks == 10
-    assert engine.bucket_count == 180
-    assert len(engine.bucket_volumes) == 180
-    assert len(engine.bucket_closes) == 180
+    assert engine.bucket_count == 120
+    assert len(engine.bucket_volumes) == 120
+    assert len(engine.bucket_closes) == 120
 
     buyer = TradingAccount(Decimal("1000000"), 0)
     seller = TradingAccount(Decimal("1000000"), 2000)
@@ -108,9 +108,9 @@ def test_intraday_session_half_hour_and_bucket_aggregation():
     assert engine.bucket_volumes[0] == 100
     assert engine.bucket_closes[0] == 7.05
 
-    for _ in range(10):                # 10 × 1s = 10s → 第 1 个聚合段结束
+    for _ in range(10):                # 10 × 1.5s = 15s → 第 1 个聚合段结束
         engine.tick()
-    assert engine.sim_time.strftime("%H:%M:%S") == "09:30:10"
+    assert engine.sim_time.strftime("%H:%M:%S") == "09:30:15"
     engine.submit_order("SELL", Decimal("7.06"), 200, str(seller.user_id))
     engine.submit_order("BUY", Decimal("7.06"), 200, str(buyer.user_id))
     assert engine.bucket_volumes[0] == 300       # 第 10 个 tick 的成交仍属于第 1 段

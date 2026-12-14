@@ -60,6 +60,10 @@ def test_activity_curve_is_u_shaped_and_normalized():
     assert model.activity_at(0.02) > 4 * model.activity_at(0.5)
     assert model.activity_at(0.98) > 4 * model.activity_at(0.5)
     assert model.activity_at(0.25) < 0.5 * model.activity_at(0.02)
+    # 活跃 ↔ 清淡之间是逐渐过渡的（不是阶梯突变）
+    assert model.activity_at(0.17) > model.activity_at(0.25) > model.activity_at(0.35)
+    assert (model.activity_at(0.70) < model.activity_at(0.75)
+            < model.activity_at(0.80) < model.activity_at(0.85))
 
 
 def test_decide_specs_are_valid():
