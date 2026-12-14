@@ -161,6 +161,13 @@ class TradingAccount:
             return 0.0
         return float((price - avg) / avg * 100)
 
+    def unrealized_pnl(self, current_price) -> Decimal:
+        """持仓浮动盈亏金额 = 持仓市值 − 持仓成本（按持仓均价计算；无持仓/无成本返回 0）。"""
+        avg = self.average_cost
+        if avg <= 0 or self.total_stocks <= 0:
+            return Decimal("0")
+        return (D(current_price) - avg) * self.total_stocks
+
     def set_initial_cost(self, price) -> None:
         """给初始持仓补上成本价（用于让新账户有浮盈浮亏可比）。"""
         self.cost_basis = D(price) * self.total_stocks

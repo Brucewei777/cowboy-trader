@@ -132,6 +132,11 @@ def test_cost_basis_and_unrealized_pnl():
     assert acc.average_cost == Decimal("7.00")
     assert abs(acc.unrealized_pnl_pct(Decimal("7.70")) - 10.0) < 1e-9
     assert abs(acc.unrealized_pnl_pct(Decimal("6.30")) + 10.0) < 1e-9
+    # 浮动盈亏金额 = 持仓市值 − 持仓成本（不是持仓市值本身）
+    assert acc.unrealized_pnl(Decimal("7.70")) == Decimal("700")
+    assert acc.unrealized_pnl(Decimal("7.00")) == Decimal("0")
+    assert acc.unrealized_pnl(Decimal("6.30")) == Decimal("-700")
+    assert acc.get_portfolio_value(Decimal("7.70")) == Decimal("107700")
 
 
 def test_sell_realizes_pnl_and_reduces_cost_basis():

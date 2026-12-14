@@ -149,11 +149,11 @@ class MarketConfig:
 
     # ---------- 玩家 ----------
     master_cash: Decimal = field(default_factory=lambda: D("50000000"))
-    master_stocks: int = 100_000_000
+    master_stocks: int = 1_000_000          # 玩家初始 100 万股；其余流通股分散给 AI 账户
 
     # ---------- AI 账户与财富分布 ----------
     ai_accounts: int = 49_999
-    ai_shares_total: int = 200_000_000   # AI 持有 2 亿股
+    ai_shares_total: int = 299_000_000    # 其余 2.99 亿股全部分散给 AI 账户
     lot_size: int = 100
     total_float_shares: int = 300_000_000
     # 持股：对数正态（单位=手），再按总股本缩放；比 Pareto 更接近「多数散户小仓位 + 少数大户」

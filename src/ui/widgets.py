@@ -478,7 +478,7 @@ class _TablePanel(Card):
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setShowGrid(False)
         self.table.setAlternatingRowColors(False)
-        self.table.horizontalHeader().setStretchLastSection(True)
+        # 全部列使用 Stretch；不要再开 StretchLastSection，否则最后一列按内容宽度撑大表格出现横向滚动条
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.add_row(self.table, 1)
 
@@ -562,8 +562,9 @@ class PositionsPanel(_TablePanel):
     def update_position(self, symbol: str, total: int, tradable: int,
                         avg_cost: float, price: float, unrealized: float) -> None:
         self.table.setRowCount(1)
+        pnl_text = ("+" if unrealized >= 0 else "-") + fmt_compact(abs(unrealized))
         self._set_row(0, [symbol, fmt_compact(total), fmt_compact(tradable),
-                          f"{avg_cost:.2f}", f"{price:.2f}", f"{unrealized:+,.0f}"],
+                          f"{avg_cost:.2f}", f"{price:.2f}", pnl_text],
                       [theme.TEXT, theme.TEXT, theme.TEXT, theme.TEXT_DIM,
                        theme.TEXT, color_for(unrealized)])
 
@@ -577,7 +578,6 @@ def _configure_table(columns: Sequence[str]) -> QTableWidget:
     table.setEditTriggers(QAbstractItemView.NoEditTriggers)
     table.setShowGrid(False)
     table.setAlternatingRowColors(False)
-    table.horizontalHeader().setStretchLastSection(True)
     table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
     return table
 

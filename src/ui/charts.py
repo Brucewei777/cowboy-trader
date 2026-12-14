@@ -62,7 +62,8 @@ def _nice_ticks(low: float, high: float, count: int = 5) -> List[float]:
     ticks = []
     value = start
     while value <= high + step * 0.5:
-        if value >= low - step * 0.1:
+        # 只保留落在 [low, high] 内的刻度：否则超出上界的刻度会画到标题区（横穿「日K」字样）
+        if low - 1e-9 <= value <= high + 1e-9:
             ticks.append(round(value, 6))
         value += step
     return ticks
@@ -87,14 +88,14 @@ class ChartBase(QWidget):
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.fillRect(self.rect(), theme.qcolor(theme.PANEL))
         painter.setBrush(Qt.NoBrush)
-        self._plot = QRectF(56, 30, max(10, self.width() - 72),
-                            max(10, self.height() - 54))
+        self._plot = QRectF(56, 32, max(10, self.width() - 72),
+                            max(10, self.height() - 56))
         return painter
 
     def _draw_header(self, painter: QPainter) -> None:
-        _text(painter, 12, 18, self._title, theme.TEXT, 10, True)
+        _text(painter, 12, 14, self._title, theme.TEXT, 10, True)
         if self._subtitle:
-            _text(painter, self._plot.right(), 18, self._subtitle,
+            _text(painter, self._plot.right(), 14, self._subtitle,
                   theme.TEXT_MUTED, 9, align="right")
 
     def _draw_grid(self, painter: QPainter, ticks: Sequence[float],

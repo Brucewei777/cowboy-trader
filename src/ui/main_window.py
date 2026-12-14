@@ -248,6 +248,7 @@ class StockTraderUI(QMainWindow):
             ("换手率", "turnover"),
         ], columns=2)
         stats_card.add_row(self.stats)
+        stats_card.content().addStretch(1)      # 内容靠上，与左侧五档盘口对齐
         stats_card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         top_row.addWidget(stats_card, 1)
         layout.addLayout(top_row, 1)
@@ -452,7 +453,8 @@ class StockTraderUI(QMainWindow):
         master = self.market.master_account
         market_value = price * master.total_stocks
         total = master.get_portfolio_value(engine.current_price)
-        unrealized = total - master.cash - master.freeze_cash
+        # 浮动盈亏 = 持仓市值 − 持仓成本（此前误算成「总资产 − 现金」，等于持仓市值）
+        unrealized = float(master.unrealized_pnl(engine.current_price))
         avg_cost = float(master.average_cost)
         today_pnl = total - self.day_start_equity
         total_return = (total - self.initial_equity) / self.initial_equity * 100
@@ -468,8 +470,7 @@ class StockTraderUI(QMainWindow):
     def _update_records(self, engine) -> None:
         master = self.market.master_account
         price = float(engine.current_price)
-        unrealized = float(master.get_portfolio_value(engine.current_price)
-                           - master.cash - master.freeze_cash)
+        unrealized = float(master.unrealized_pnl(engine.current_price))
         self.positions_panel.update_position(
             self.config.symbol, master.total_stocks, master.tradable_stocks,
             float(master.average_cost), price, unrealized)

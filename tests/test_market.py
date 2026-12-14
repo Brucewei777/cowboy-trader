@@ -34,6 +34,8 @@ def test_account_generation_invariants():
 
     total_stocks = sum(a.total_stocks for a in market.accounts.values())
     assert total_stocks == cfg.master_stocks + cfg.ai_shares_total == cfg.total_float_shares
+    assert cfg.master_stocks == 1_000_000
+    assert cfg.ai_shares_total == cfg.total_float_shares - cfg.master_stocks
 
     ai_accounts = [market.accounts[k] for k in market.ai_accounts_keys]
     assert all(a.total_stocks >= cfg.lot_size for a in ai_accounts)          # 没有 0 持股
