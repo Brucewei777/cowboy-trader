@@ -162,17 +162,20 @@ class IntradayChart(ChartBase):
         self._title = "分时"
         self._session_start: Optional[datetime] = None
         self._session_end: Optional[datetime] = None
+        self._minute_volumes: List[float] = []
 
     def set_data(self, series, index_series, open_price: float, title: str = "",
                  session_start: Optional[datetime] = None,
                  session_end: Optional[datetime] = None,
-                 prev_close: Optional[float] = None) -> None:
+                 prev_close: Optional[float] = None,
+                 minute_volumes: Optional[Sequence[float]] = None) -> None:
         self._series = list(series)
         self._index_series = list(index_series)
         self._open_price = float(open_price or 0.0)
         self._prev_close = float(prev_close or 0.0)
         self._session_start = session_start
         self._session_end = session_end
+        self._minute_volumes = list(minute_volumes or [])
         if title:
             self._title = title
         if session_start is not None and session_end is not None:
@@ -184,7 +187,7 @@ class IntradayChart(ChartBase):
     def paintEvent(self, event):
         painter = self._painter()
         self._draw_header(painter)
-        plot = self._plot
+        full = self._plot
 
         # 固定交易时段：一开始就画出完整的 x 轴（09:30 ~ 收盘），而不是随数据伸缩
         t0 = self._session_start
@@ -195,14 +198,27 @@ class IntradayChart(ChartBase):
             else:
                 today = datetime.today()
                 t0 = datetime(today.year, today.month, today.day, 9, 30)
-                t1 = t0 + timedelta(minutes=60)
+                t1 = t0 + timedelta(minutes=30)
         total = max((t1 - t0).total_seconds(), 1.0)
+        duration_min = max(1, int(round(total / 60)))
+
+        # 布局：上方价格区，下方分钟成交量区，最底部时间轴
+        label_h = 20
+        gap = 8
+        usable_h = max(full.height() - label_h, 20.0)
+        price_h = max(30.0, usable_h * 0.74)
+        price_rect = QRectF(full.left(), full.top(), full.width(), price_h)
+        vol_rect = QRectF(full.left(), price_rect.bottom() + gap, full.width(),
+                          max(16.0, usable_h - price_h - gap))
+        # 十字光标只作用于价格区；self._plot 指向价格区
+        plot = price_rect
+        self._plot = plot
 
         def x_of(t):
             frac = min(max((t - t0).total_seconds() / total, 0.0), 1.0)
             return plot.left() + frac * plot.width()
 
-        # 纵轴以昨收为中心对称展开：昨收永远在画面垂直中间，涨跌幅度视觉上对称
+        # 纵轴以昨收为中心对称展开：昨收永远在价格区垂直中间，涨跌幅度视觉上对称
         reference = self._prev_close or self._open_price or 1.0
         if len(self._series) >= 2:
             prices = [p for _t, p in self._series] + [reference]
@@ -224,34 +240,54 @@ class IntradayChart(ChartBase):
             _text(painter, plot.left() - 6, y + 3.5, f"{value:.2f}",
                   theme.TEXT_MUTED, 9, align="right")
 
-        # 时间轴：固定 5 个刻度（15 分钟一格），最后一个明确标注「收市」
-        for i in range(5):
-            frac = i / 4
-            x = plot.left() + frac * plot.width()
-            if 0 < i < 4:
+        # 时间刻度：按交易时长选步长（30 分钟→10 分钟一格；60 分钟→15 分钟一格）
+        if duration_min >= 60:
+            step = 15
+        elif duration_min >= 30:
+            step = 10
+        elif duration_min >= 15:
+            step = 5
+        else:
+            step = max(1, duration_min // 4)
+        tick_times = []
+        cursor_time = t0
+        while cursor_time < t1 - timedelta(seconds=1):
+            tick_times.append(cursor_time)
+            cursor_time += timedelta(minutes=step)
+        tick_times.append(t1)
+        for i, tick_time in enumerate(tick_times):
+            x = plot.left() + min(max((tick_time - t0).total_seconds() / total, 0.0), 1.0) * plot.width()
+            if 0 < i < len(tick_times) - 1:
                 painter.setPen(_pen(theme.GRID, 1, dashed=True, alpha=150))
-                painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()))
-            t = t0 + (t1 - t0) * frac
+                painter.drawLine(QPointF(x, price_rect.top()), QPointF(x, price_rect.bottom()))
+                painter.drawLine(QPointF(x, vol_rect.top()), QPointF(x, vol_rect.bottom()))
             if i == 0:
-                label, align, px = t.strftime("%H:%M"), "left", x
-            elif i == 4:
-                label, align, px = f"{t:%H:%M} 收市", "right", plot.right()
+                label, align, px = tick_time.strftime("%H:%M"), "left", x
+            elif i == len(tick_times) - 1:
+                label, align, px = f"{tick_time:%H:%M} 收市", "right", plot.right()
             else:
-                label, align, px = t.strftime("%H:%M"), "center", x
-            _text(painter, px, plot.bottom() + 15, label, theme.TEXT_MUTED, 9, align=align)
+                label, align, px = tick_time.strftime("%H:%M"), "center", x
+            _text(painter, px, vol_rect.bottom() + 15, label, theme.TEXT_MUTED, 9, align=align)
+
+        # 分钟成交量柱（下方子图）
+        self._draw_minute_volume(painter, vol_rect, x_of, t0, total, reference, duration_min)
 
         if len(self._series) < 2:
-            _text(painter, plot.center().x(), plot.center().y(),
+            _text(painter, price_rect.center().x(), price_rect.center().y(),
                   "等待开盘…", theme.TEXT_MUTED, 10, align="center")
             return
 
         # 已收盘/未交易时段用一层淡色遮罩 + 竖虚线标出「当前时点」
         x_now = x_of(self._series[-1][0])
-        if x_now < plot.right() - 1:
-            painter.fillRect(QRectF(x_now, plot.top(), plot.right() - x_now, plot.height()),
-                             theme.qcolor(theme.PANEL_ALT, 90))
+        if x_now < price_rect.right() - 1:
+            shade = theme.qcolor(theme.PANEL_ALT, 90)
+            painter.fillRect(QRectF(x_now, price_rect.top(), price_rect.right() - x_now,
+                                    price_rect.height()), shade)
+            painter.fillRect(QRectF(x_now, vol_rect.top(), vol_rect.right() - x_now,
+                                    vol_rect.height()), shade)
             painter.setPen(_pen(theme.TEXT_MUTED, 1, dashed=True, alpha=120))
-            painter.drawLine(QPointF(x_now, plot.top()), QPointF(x_now, plot.bottom()))
+            painter.drawLine(QPointF(x_now, price_rect.top()), QPointF(x_now, price_rect.bottom()))
+            painter.drawLine(QPointF(x_now, vol_rect.top()), QPointF(x_now, vol_rect.bottom()))
 
         # 面积 + 个股线
         path = QPainterPath()
@@ -287,7 +323,7 @@ class IntradayChart(ChartBase):
             painter.setPen(_pen(theme.GOLD, 1.1, dashed=True, alpha=210))
             painter.drawPath(ipath)
 
-        # 昨收参考线（固定在纵轴正中）
+        # 昨收参考线（固定在价格区垂直正中）
         if reference > 0:
             y_open = y_of(reference)
             painter.setPen(_pen(theme.TEXT_MUTED, 1, dashed=True, alpha=150))
@@ -317,7 +353,7 @@ class IntradayChart(ChartBase):
             painter.setPen(Qt.NoPen)
             painter.drawEllipse(QPointF(x_of(t), y_of(price)), 2.2, 2.2)
 
-        # 图例（放在绘图区内右上角，避免和标题/时段文字重叠）
+        # 图例（放在价格区右上角，避免和标题/时段文字重叠）
         _text(painter, plot.right(), plot.top() + 12, "个股", theme.ACCENT, 9, align="right")
         _text(painter, plot.right() - 34, plot.top() + 12, "大盘(归一)", theme.GOLD, 9, align="right")
 
@@ -328,6 +364,52 @@ class IntradayChart(ChartBase):
             return f"{t.strftime('%H:%M')}   {price:.2f}"
 
         self._draw_crosshair(painter, label_at=label_at)
+
+    def _draw_minute_volume(self, painter, rect: QRectF, x_of, t0: datetime,
+                            total: float, reference: float, duration_min: int) -> None:
+        """分时图下方：每分钟成交量柱（单位：手），红/绿按该分钟收盘相对上一分钟涨跌。"""
+        n = max(duration_min, len(self._minute_volumes), 1)
+        volumes = list(self._minute_volumes) + [0] * max(0, n - len(self._minute_volumes))
+        # 每分钟收盘价（由分时价格序列取该分钟最后一个点）
+        closes: List[Optional[float]] = [None] * n
+        for t, price in self._series:
+            idx = int((t - t0).total_seconds() // 60)
+            idx = max(0, min(idx, n - 1))
+            closes[idx] = float(price)
+        colors: List[str] = []
+        prev: Optional[float] = reference
+        last_close: Optional[float] = None
+        for i in range(n):
+            close = closes[i] if closes[i] is not None else last_close
+            if close is None:
+                colors.append(theme.TEXT_MUTED)
+            else:
+                colors.append(theme.UP if (prev is None or close >= prev) else theme.DOWN)
+                prev = close
+                last_close = close
+
+        # 基线 + 说明文字
+        painter.setPen(_pen(theme.BORDER, 1))
+        painter.drawLine(QPointF(rect.left(), rect.bottom()),
+                         QPointF(rect.right(), rect.bottom()))
+        _text(painter, rect.left(), rect.top() + 8, "成交量(手)", theme.TEXT_MUTED, 9, align="left")
+        max_vol = max(volumes + [1.0])
+        if any(vol > 0 for vol in volumes):
+            _text(painter, rect.right(), rect.top() + 8, f"最大 {max_vol:,.0f}",
+                  theme.TEXT_MUTED, 9, align="right")
+
+        slot = rect.width() / n
+        bar_w = max(2.0, slot * 0.62)
+        top = rect.top() + 12
+        height = max(rect.height() - 14, 6.0)
+        painter.setPen(Qt.NoPen)
+        for i, vol in enumerate(volumes):
+            if vol <= 0:
+                continue
+            h = height * (vol / max_vol)
+            x = rect.left() + slot * (i + 0.5) - bar_w / 2
+            painter.fillRect(QRectF(x, rect.bottom() - h, bar_w, h),
+                             theme.qcolor(colors[i], 200))
 
 
 class KLineChart(ChartBase):

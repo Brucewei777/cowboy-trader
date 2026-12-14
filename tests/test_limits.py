@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """每日涨跌停与 AI 参考价测试。"""
+from datetime import timedelta
 from decimal import Decimal
 
 from DealMaker import StockMatchingEngine
@@ -82,3 +83,29 @@ def test_daily_limits_reset_from_previous_close():
     assert market.engine.open_price == Decimal("7.50")
     assert market.engine.limit_up == Decimal("8.25")     # 7.50 × 1.1
     assert market.engine.limit_down == Decimal("6.75")   # 7.50 × 0.9
+
+
+def test_intraday_session_is_half_hour_and_minute_volumes():
+    """分时时段 09:30–10:00（30 分钟）；成交量按模拟分钟聚合。"""
+    cfg = MarketConfig(open_price=Decimal("7.05"), trade_minutes=30)
+    engine = StockMatchingEngine(cfg, open_price=Decimal("7.05"),
+                                 prev_close=Decimal("7.05"))
+    engine.initialize_data()
+    assert engine.sim_start.strftime("%H:%M") == "09:30"
+    assert engine.sim_end.strftime("%H:%M") == "10:00"
+    assert engine.sim_end - engine.sim_start == timedelta(minutes=30)
+    assert len(engine.minute_volumes) == 30
+
+    buyer = TradingAccount(Decimal("1000000"), 0)
+    seller = TradingAccount(Decimal("1000000"), 1000)
+    engine.set_accounts({str(buyer.user_id): buyer, str(seller.user_id): seller})
+    engine.submit_order("SELL", Decimal("7.05"), 100, str(seller.user_id))
+    engine.submit_order("BUY", Decimal("7.05"), 100, str(buyer.user_id))
+    assert engine.minute_volumes[0] == 100
+
+    for _ in range(5):                # 5 × 12s = 60s → 09:31
+        engine.tick()
+    engine.submit_order("SELL", Decimal("7.06"), 200, str(seller.user_id))
+    engine.submit_order("BUY", Decimal("7.06"), 200, str(buyer.user_id))
+    assert engine.minute_volumes[1] == 200
+    assert sum(engine.minute_volumes) == 300

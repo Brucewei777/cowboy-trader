@@ -198,7 +198,7 @@ class MarketConfig:
     stamp_duty_rate: Decimal = field(default_factory=lambda: D("0"))
 
     # ---------- 交易时间 ----------
-    trade_minutes: float = 60.0
+    trade_minutes: float = 30.0          # 交易时段 09:30–10:00（半小时）
     ticks_per_day: int = 150
     day_real_seconds: float = 120.0
 

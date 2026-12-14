@@ -388,7 +388,9 @@ class StockTraderUI(QMainWindow):
                                      f"分时 · {self.config.symbol}",
                                      session_start=session_start,
                                      session_end=session_end,
-                                     prev_close=float(engine.close_price))
+                                     prev_close=float(engine.close_price),
+                                     minute_volumes=[v / self.config.lot_size
+                                                     for v in engine.minute_volumes])
         if self.recent_kline is not None and len(self.recent_kline):
             self.kline_chart.set_data(self.recent_kline,
                                       f"日K · {self.config.symbol}")
