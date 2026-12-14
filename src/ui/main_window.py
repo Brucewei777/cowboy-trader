@@ -387,7 +387,8 @@ class StockTraderUI(QMainWindow):
                                      float(engine.open_price),
                                      f"分时 · {self.config.symbol}",
                                      session_start=session_start,
-                                     session_end=session_end)
+                                     session_end=session_end,
+                                     prev_close=float(engine.close_price))
         if self.recent_kline is not None and len(self.recent_kline):
             self.kline_chart.set_data(self.recent_kline,
                                       f"日K · {self.config.symbol}")

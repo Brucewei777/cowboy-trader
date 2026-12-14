@@ -158,16 +158,19 @@ class IntradayChart(ChartBase):
         self._series: List[Tuple[datetime, float]] = []
         self._index_series: List[Tuple[datetime, float]] = []
         self._open_price = 0.0
+        self._prev_close = 0.0
         self._title = "分时"
         self._session_start: Optional[datetime] = None
         self._session_end: Optional[datetime] = None
 
     def set_data(self, series, index_series, open_price: float, title: str = "",
                  session_start: Optional[datetime] = None,
-                 session_end: Optional[datetime] = None) -> None:
+                 session_end: Optional[datetime] = None,
+                 prev_close: Optional[float] = None) -> None:
         self._series = list(series)
         self._index_series = list(index_series)
         self._open_price = float(open_price or 0.0)
+        self._prev_close = float(prev_close or 0.0)
         self._session_start = session_start
         self._session_end = session_end
         if title:
@@ -199,16 +202,15 @@ class IntradayChart(ChartBase):
             frac = min(max((t - t0).total_seconds() / total, 0.0), 1.0)
             return plot.left() + frac * plot.width()
 
+        # 纵轴以昨收为中心对称展开：昨收永远在画面垂直中间，涨跌幅度视觉上对称
+        reference = self._prev_close or self._open_price or 1.0
         if len(self._series) >= 2:
-            prices = [p for _t, p in self._series] + ([self._open_price] if self._open_price else [])
-            low, high = min(prices), max(prices)
-            pad = (high - low) * 0.12 or max(0.01, high * 0.002)
-            low, high = low - pad, high + pad
+            prices = [p for _t, p in self._series] + [reference]
+            max_dev = max(abs(p - reference) for p in prices)
+            span = max(max_dev * 1.15, reference * 0.01)
         else:
-            base = self._open_price or 1.0
-            low, high = base * 0.985, base * 1.015
-        if high <= low:
-            high = low + 0.01
+            span = reference * 0.015
+        low, high = reference - span, reference + span
         ticks = _nice_ticks(low, high, 5)
 
         def y_of(p):
@@ -285,16 +287,18 @@ class IntradayChart(ChartBase):
             painter.setPen(_pen(theme.GOLD, 1.1, dashed=True, alpha=210))
             painter.drawPath(ipath)
 
-        # 开盘参考线
-        if self._open_price > 0:
-            y_open = y_of(self._open_price)
+        # 昨收参考线（固定在纵轴正中）
+        if reference > 0:
+            y_open = y_of(reference)
             painter.setPen(_pen(theme.TEXT_MUTED, 1, dashed=True, alpha=150))
             painter.drawLine(QPointF(plot.left(), y_open), QPointF(plot.right(), y_open))
+            _text(painter, plot.right() - 4, y_open - 4, f"昨收 {reference:.2f}",
+                  theme.TEXT_DIM, 9, align="right")
 
         # 最新价标记
         last_price = self._series[-1][1]
         y_last = y_of(last_price)
-        up = last_price >= self._open_price if self._open_price else True
+        up = last_price >= reference if reference else True
         color = theme.UP if up else theme.DOWN
         painter.setPen(_pen(color, 1, dashed=True, alpha=170))
         painter.drawLine(QPointF(plot.left(), y_last), QPointF(plot.right(), y_last))
