@@ -8,7 +8,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QFont, QPainter, QPen
-from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGridLayout,
+from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFrame, QGridLayout,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QPushButton, QSizePolicy, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
@@ -59,8 +59,8 @@ class Card(QFrame):
         super().__init__(parent)
         self.setObjectName("card")
         self._layout = QVBoxLayout(self)
-        self._layout.setContentsMargins(10, 8, 10, 10)
-        self._layout.setSpacing(6)
+        self._layout.setContentsMargins(12, 10, 12, 12)
+        self._layout.setSpacing(8)
         self._title_label: Optional[QLabel] = None
         if title:
             self._title_label = QLabel(title)
@@ -68,7 +68,7 @@ class Card(QFrame):
             self._layout.addWidget(self._title_label)
         self._content = QVBoxLayout()
         self._content.setContentsMargins(0, 0, 0, 0)
-        self._content.setSpacing(4)
+        self._content.setSpacing(6)
         self._layout.addLayout(self._content)
 
     def content(self) -> QVBoxLayout:
@@ -177,7 +177,7 @@ class OrderBookWidget(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setMinimumHeight(130)
+        self.setMinimumHeight(140)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self._asks: List[Tuple[float, int]] = []
         self._bids: List[Tuple[float, int]] = []
@@ -212,7 +212,7 @@ class OrderBookWidget(QWidget):
             rows_data.append((f"买{index}", price, qty, "bid"))
 
         max_qty = max([q for _n, _p, q, _s in rows_data] + [1])
-        painter.setFont(QFont(theme.FONT_UI, 9))
+        painter.setFont(QFont(theme.FONT_UI, 10))
         _text = painter
         for index, (name, price, qty, side) in enumerate(rows_data):
             y = header + index * row_h
@@ -223,14 +223,14 @@ class OrderBookWidget(QWidget):
                 painter.setPen(QPen(theme.qcolor(theme.BORDER), 1))
                 painter.drawLine(QPointF(0, y), QPointF(width, y))
                 painter.drawLine(QPointF(0, y + row_h), QPointF(width, y + row_h))
-                painter.setFont(QFont(theme.FONT_NUM, 12, QFont.Bold))
+                painter.setFont(QFont(theme.FONT_NUM, 13, QFont.Bold))
                 painter.setPen(theme.qcolor(color))
                 painter.drawText(QRectF(0, y, width * 0.45, row_h),
                                  Qt.AlignVCenter | Qt.AlignLeft, "现价")
                 painter.drawText(QRectF(0, y, width, row_h),
                                  Qt.AlignVCenter | Qt.AlignRight,
                                  f"{self._last:.2f}" if self._last else "--")
-                painter.setFont(QFont(theme.FONT_UI, 9))
+                painter.setFont(QFont(theme.FONT_UI, 10))
                 continue
             # 深度条（右侧）
             if qty > 0:
@@ -258,7 +258,7 @@ class OrderBookWidget(QWidget):
                              f"{qty:,}" if qty else "-")
 
         painter.setPen(theme.qcolor(theme.TEXT_MUTED))
-        painter.setFont(QFont(theme.FONT_UI, 8))
+        painter.setFont(QFont(theme.FONT_UI, 9))
         painter.drawText(QRectF(0, 0, width * 0.25, 14), Qt.AlignLeft, "档位")
         painter.drawText(QRectF(0, 0, width * 0.72, 14), Qt.AlignRight, "价格")
         painter.drawText(QRectF(0, 0, width, 14), Qt.AlignRight, "数量(手)")
@@ -276,7 +276,7 @@ class PortfolioPanel(Card):
             ("今日盈亏", "today"), ("总收益率", "return"),
         ], columns=2)
         self.add_row(self.stat)
-        self.setFixedHeight(146)
+        self.setFixedHeight(185)
 
     def update_account(self, *, total, cash, market_value, position, tradable,
                        avg_cost, price, unrealized, today_pnl, total_return) -> None:
@@ -299,7 +299,7 @@ class TradeTicket(Card):
 
     def __init__(self, parent=None):
         super().__init__("交易", parent)
-        self.setFixedHeight(180)
+        self.setFixedHeight(225)
         self._price_step = 0.01
 
         def make_row(label: str, with_step: bool):
@@ -326,6 +326,18 @@ class TradeTicket(Card):
 
         price_row, self.price_edit, price_minus, price_plus = make_row("价格", True)
         self.add_layout(price_row)
+
+        price_quick = QHBoxLayout()
+        price_quick.setSpacing(4)
+        for label, mode in (("买一", "bid"), ("现价", "last"), ("卖一", "ask")):
+            button = QPushButton(label)
+            button.setObjectName("ghostButton")
+            button.setFixedHeight(22)
+            price_quick.addWidget(button)
+            button.clicked.connect(lambda _=False, m=mode: self._set_price_mode(m))
+        price_quick.addStretch(1)
+        self.add_layout(price_quick)
+
         amount_row, self.amount_edit, amount_minus, amount_plus = make_row("数量", True)
         self.amount_edit.setPlaceholderText("手")
         self.add_layout(amount_row)
@@ -365,28 +377,28 @@ class TradeTicket(Card):
         self._last_price = 0.0
         self._best_bid = 0.0
         self._best_ask = 0.0
+        self._price_initialized = False
 
     # ---- 外部刷新 ----
     def refresh_context(self, last_price: float, best_bid: float, best_ask: float,
                         cash: float, tradable: int) -> None:
-        previous = self._last_price
         self._last_price = float(last_price or 0)
         self._best_bid = float(best_bid or 0)
         self._best_ask = float(best_ask or 0)
         self._cash = float(cash or 0)
         self._tradable = int(tradable or 0)
-        # 用户没有手动改价时，价格框自动跟随最新价
-        text = self.price_edit.text().strip()
-        auto = not text
-        if text:
-            try:
-                auto = abs(float(text) - previous) < 1e-9
-            except ValueError:
-                auto = True
-        if auto:
+        # 价格框只在第一次自动填一次，之后不随 tick 跳动（可点 买一/现价/卖一 手动更新）
+        if not self._price_initialized:
             self.price_edit.setText(f"{self._last_price:.2f}")
+            self._price_initialized = True
         self.available_label.setText(
             f"可用 ¥{self._cash:,.0f} | 可卖 {self._tradable:,} 股")
+
+    def _set_price_mode(self, mode: str) -> None:
+        value = {"bid": self._best_bid, "last": self._last_price,
+                 "ask": self._best_ask}.get(mode, 0.0)
+        if value > 0:
+            self.price_edit.setText(f"{value:.2f}")
 
     def _step_price(self, direction: int) -> None:
         try:
@@ -540,7 +552,124 @@ class PositionsPanel(_TablePanel):
     def update_position(self, symbol: str, total: int, tradable: int,
                         avg_cost: float, price: float, unrealized: float) -> None:
         self.table.setRowCount(1)
-        self._set_row(0, [symbol, f"{total:,}", f"{tradable:,}",
-                          f"{avg_cost:.2f}", f"{price:.2f}", f"{unrealized:+,.2f}"],
+        self._set_row(0, [symbol, fmt_compact(total), fmt_compact(tradable),
+                          f"{avg_cost:.2f}", f"{price:.2f}", f"{unrealized:+,.0f}"],
                       [theme.TEXT, theme.TEXT, theme.TEXT, theme.TEXT_DIM,
                        theme.TEXT, color_for(unrealized)])
+
+
+def _configure_table(columns: Sequence[str]) -> QTableWidget:
+    table = QTableWidget(0, len(columns))
+    table.setHorizontalHeaderLabels(list(columns))
+    table.verticalHeader().setVisible(False)
+    table.setSelectionBehavior(QAbstractItemView.SelectRows)
+    table.setSelectionMode(QAbstractItemView.SingleSelection)
+    table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+    table.setShowGrid(False)
+    table.setAlternatingRowColors(False)
+    table.horizontalHeader().setStretchLastSection(True)
+    table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+    return table
+
+
+def _set_table_row(table: QTableWidget, row: int, values: Sequence[str],
+                   colors: Optional[Sequence[str]] = None) -> None:
+    for col, value in enumerate(values):
+        item = QTableWidgetItem(value)
+        item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        if colors and col < len(colors):
+            item.setForeground(QBrush(theme.qcolor(colors[col])))
+        table.setItem(row, col, item)
+
+
+class OrdersDialog(QDialog):
+    """当前委托窗口（从顶部菜单打开，不占用右侧面板）。"""
+
+    cancel_requested = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("当前委托")
+        self.resize(780, 440)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(8)
+        self.table = _configure_table(["时间", "方向", "价格", "数量", "剩余"])
+        layout.addWidget(self.table, 1)
+        buttons = QHBoxLayout()
+        self.info_label = QLabel("暂无委托")
+        self.info_label.setObjectName("muted")
+        buttons.addWidget(self.info_label, 1)
+        self.cancel_button = QPushButton("撤单")
+        self.cancel_all_button = QPushButton("全撤")
+        close_button = QPushButton("关闭")
+        buttons.addWidget(self.cancel_button)
+        buttons.addWidget(self.cancel_all_button)
+        buttons.addWidget(close_button)
+        layout.addLayout(buttons)
+        self._order_ids: List[str] = []
+        self.cancel_button.clicked.connect(self._cancel_selected)
+        self.cancel_all_button.clicked.connect(self._cancel_all)
+        close_button.clicked.connect(self.close)
+
+    def refresh(self, orders) -> None:
+        orders = list(orders)
+        self._order_ids = [order.order_id for order in orders]
+        self.table.setRowCount(len(orders))
+        for row, order in enumerate(orders):
+            side_color = theme.UP if order.side == "BUY" else theme.DOWN
+            timestamp = datetime.fromtimestamp(order.timestamp).strftime("%H:%M:%S")
+            _set_table_row(self.table, row,
+                           [timestamp, "买入" if order.side == "BUY" else "卖出",
+                            f"{order.price:.2f}", f"{order.quantity:,}",
+                            f"{order.remaining:,}"],
+                           [theme.TEXT_MUTED, side_color, side_color, theme.TEXT, theme.TEXT])
+        self.info_label.setText(f"共 {len(orders)} 笔未成交委托")
+
+    def _cancel_selected(self) -> None:
+        row = self.table.currentRow()
+        if 0 <= row < len(self._order_ids):
+            self.cancel_requested.emit(self._order_ids[row])
+
+    def _cancel_all(self) -> None:
+        for order_id in list(self._order_ids):
+            self.cancel_requested.emit(order_id)
+
+
+class TradesDialog(QDialog):
+    """成交明细窗口。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("成交明细")
+        self.resize(780, 480)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(8)
+        self.table = _configure_table(["时间", "方向", "价格", "数量(股)", "金额"])
+        layout.addWidget(self.table, 1)
+        bottom = QHBoxLayout()
+        self.info_label = QLabel("暂无成交")
+        self.info_label.setObjectName("muted")
+        bottom.addWidget(self.info_label, 1)
+        close_button = QPushButton("关闭")
+        bottom.addWidget(close_button)
+        layout.addLayout(bottom)
+        close_button.clicked.connect(self.close)
+
+    def refresh(self, trades) -> None:
+        rows = list(trades)[-200:][::-1]
+        self.table.setRowCount(len(rows))
+        for row, trade in enumerate(rows):
+            is_buy = trade.get("aggressor_id") == trade.get("buy_id")
+            side = "主动买" if is_buy else "主动卖"
+            color = theme.UP if is_buy else theme.DOWN
+            timestamp = datetime.fromtimestamp(trade["timestamp"]).strftime("%H:%M:%S")
+            price = float(trade["price"])
+            qty = int(trade["qty"])
+            _set_table_row(self.table, row,
+                           [timestamp, side, f"{price:.2f}", f"{qty:,}",
+                            f"{price * qty:,.2f}"],
+                           [theme.TEXT_MUTED, color, theme.TEXT, theme.TEXT, theme.TEXT])
+        self.info_label.setText(f"最近 {len(rows)} 笔成交")
+

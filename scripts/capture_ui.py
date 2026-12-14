@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""离屏 UI 冒烟测试 + 截图：验证专业终端界面能启动、刷新、下单、撤单、换日、存档。
+"""离屏 UI 冒烟测试 + 截图：菜单、面板、下单、委托/成交窗口、换日、存档。
 
 用法（项目根目录）：
     .venv\\Scripts\\python.exe scripts\\capture_ui.py [输出png]
@@ -29,7 +29,7 @@ import MainUI  # noqa: E402
 
 
 def main() -> int:
-    out_png = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs" / "ui_v4.png"
+    out_png = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs" / "ui_v5.png"
     window = MainUI.StockTraderUI()
     window.resize(1520, 1020)
     window.show()
@@ -37,11 +37,12 @@ def main() -> int:
 
     print("== 启动 ==")
     print("窗口:", window.windowTitle(), "| 尺寸:", window.size().width(), "x", window.size().height())
+    print("菜单:", [action.text() for action in window.menuBar().actions()])
     engine = window.market.engine
     print("账户数:", len(window.market.accounts), "| K线行数:", window.recent_kline.shape[0])
     print("价格:", window.price_label.text(), window.change_label.text(),
-          "| 大盘:", window.index_label.text(), "| 天数:", window.day_label.text())
-    print("刷新耗时: %.1f ms（含绘图与面板）" % window.refresh_cost_ms)
+          "| 天数:", window.day_label.text())
+    print("刷新耗时: %.1f ms" % window.refresh_cost_ms)
 
     # 开始交易并推进 60 个 tick
     window._toggle_trading()
@@ -50,38 +51,46 @@ def main() -> int:
         window._refresh_all()
     print("\n== 推进 60 tick ==")
     print("价格:", window.price_label.text(), window.change_label.text(),
-          "| 预算:", window.stats.values["volume"].text(),
+          "| 成交量(手):", window.stats.values["volume"].text(),
           "| 盘口档位:", len(engine.bids), "/", len(engine.asks))
-    print("资产:", {key: label.text() for key, label in window.portfolio.stat.values.items()})
-    print("刷新耗时: %.1f ms" % window.refresh_cost_ms)
+
+    # 交易价格不随 tick 跳动
+    window.ticket.price_edit.setText("7.11")
+    for _ in range(10):
+        window.market.run_market()
+        window._refresh_all()
+    print("价格框（手动填 7.11 后跑 10 tick）:", window.ticket.price_edit.text())
 
     # 非法输入
     window.ticket.price_edit.setText("")
     window.ticket.amount_edit.setText("")
     window.ticket._emit_buy()
-    print("空输入提示:", window.message_label.text())
+    print("空输入提示:", window.ticket.available_label.text())
 
-    # 手动买入
+    # 手动买入 & 委托窗口
     price = float(engine.current_price)
     window.ticket.price_edit.setText(f"{price:.2f}")
     window.ticket.amount_edit.setText("10")
     cash_before = window.market.master_account.cash
     window._on_buy(price, 10)
     print(f"手动买入 10 手：cash {cash_before} -> {window.market.master_account.cash}")
+    window._show_orders_dialog()
+    print("当前委托窗口行数:", window.orders_dialog.table.rowCount())
+    window._cancel_all_orders()
+    print("全部撤单后委托行数:", window.orders_dialog.table.rowCount())
 
-    # 委托与撤单
-    if window.market.master_account.freeze_cash > 0 or window.orders_panel._order_ids:
-        if window.orders_panel._order_ids:
-            window._on_cancel_order(window.orders_panel._order_ids[0])
-            print("撤单后剩余委托:", len(window.orders_panel._order_ids))
+    # 成交窗口
+    window._show_trades_dialog()
+    print("成交窗口行数:", window.trades_dialog.table.rowCount())
+    window.orders_dialog.close()
+    window.trades_dialog.close()
 
     # 一天结束
     window.elapsed = timedelta(minutes=10)
     window._on_tick()
     print("\n== 换日 ==")
     print("天数:", window.day_label.text(), "| 新开盘价:", window.market.engine.open_price,
-          "| start_btn:", window.start_button.text())
-    print("刷新耗时: %.1f ms" % window.refresh_cost_ms)
+          "| 开始按钮:", window.start_button.text())
 
     # 存档 / 读取
     window._save_game()
@@ -89,7 +98,7 @@ def main() -> int:
     window._load_game()
     print("读档:", window.message_label.text(), "| 天数:", window.day_label.text())
 
-    # 读档后重新开始第二天，让截图里有分时数据
+    # 读档后继续交易，让截图里有分时数据
     window._toggle_trading()
     for _ in range(40):
         window.market.run_market()

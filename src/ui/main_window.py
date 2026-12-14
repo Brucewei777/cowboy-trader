@@ -17,20 +17,20 @@ from pathlib import Path
 
 import pandas as pd
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel,
                                QMainWindow, QMessageBox, QPushButton,
                                QScrollArea, QSizePolicy, QSplitter,
-                               QStatusBar, QTabWidget, QVBoxLayout, QWidget)
+                               QStatusBar, QVBoxLayout, QWidget)
 
 from config import MarketConfig
 from Market import ShareMarket
 
 from . import theme
 from .charts import IntradayChart, KLineChart
-from .widgets import (Card, IndexPanel, OrderBookWidget, OrdersPanel,
-                      PortfolioPanel, PositionsPanel, StatPair, TradeTicket,
-                      TradesPanel, color_for, fmt_money, fmt_qty)
+from .widgets import (Card, OrderBookWidget, OrdersDialog, PortfolioPanel,
+                      PositionsPanel, StatPair, TradeTicket, TradesDialog,
+                      color_for, fmt_money)
 
 HISTORY_COLUMNS = {"开盘": "Open", "收盘": "Close", "最高": "High",
                    "最低": "Low", "成交量": "Volume"}
@@ -60,6 +60,8 @@ class StockTraderUI(QMainWindow):
                                + self.config.master_stocks * self.config.open_price)
         self.refresh_cost_ms = 0.0
         self._message = "就绪"
+        self.orders_dialog: OrdersDialog | None = None
+        self.trades_dialog: TradesDialog | None = None
 
         self._new_game()
         self._build_ui()
@@ -102,6 +104,7 @@ class StockTraderUI(QMainWindow):
 
     # ------------------------------------------------------------------ 界面
     def _build_ui(self) -> None:
+        self._build_menu()
         root = QWidget()
         root.setObjectName("root")
         self.setCentralWidget(root)
@@ -115,15 +118,42 @@ class StockTraderUI(QMainWindow):
         splitter.setChildrenCollapsible(False)
         splitter.addWidget(self._build_charts())
         splitter.addWidget(self._build_side())
-        splitter.setSizes([1120, 388])
+        splitter.setSizes([1100, 412])
         outer.addWidget(splitter, 1)
 
         self.setStatusBar(self._build_statusbar())
 
         QShortcut(QKeySequence("Space"), self).activated.connect(self._toggle_trading)
-        QShortcut(QKeySequence("F1"), self).activated.connect(self._buy_from_ticket)
-        QShortcut(QKeySequence("F2"), self).activated.connect(self._sell_from_ticket)
-        QShortcut(QKeySequence("F5"), self).activated.connect(self._save_game)
+
+    def _add_menu_action(self, menu, text: str, slot, shortcut: str = ""):
+        action = QAction(text, self)
+        if shortcut:
+            action.setShortcut(QKeySequence(shortcut))
+        action.triggered.connect(slot)
+        menu.addAction(action)
+        return action
+
+    def _build_menu(self) -> None:
+        menu_bar = self.menuBar()
+
+        file_menu = menu_bar.addMenu("文件(&F)")
+        self._add_menu_action(file_menu, "保存(&S)", self._save_game, "Ctrl+S")
+        self._add_menu_action(file_menu, "读取(&O)", self._load_game, "Ctrl+O")
+        file_menu.addSeparator()
+        self._add_menu_action(file_menu, "退出(&X)", self.close, "Ctrl+Q")
+
+        trade_menu = menu_bar.addMenu("交易(&T)")
+        self._add_menu_action(trade_menu, "买入(&B)", self._buy_from_ticket, "F1")
+        self._add_menu_action(trade_menu, "卖出(&S)", self._sell_from_ticket, "F2")
+        trade_menu.addSeparator()
+        self._add_menu_action(trade_menu, "全部撤单", self._cancel_all_orders)
+        trade_menu.addSeparator()
+        self._add_menu_action(trade_menu, "当前委托…", self._show_orders_dialog)
+        self._add_menu_action(trade_menu, "成交明细…", self._show_trades_dialog)
+
+        help_menu = menu_bar.addMenu("帮助(&H)")
+        self._add_menu_action(help_menu, "快捷键说明", self._show_shortcuts)
+        self._add_menu_action(help_menu, "关于", self._show_about)
 
     def _build_topbar(self) -> QFrame:
         bar = QFrame()
@@ -195,11 +225,8 @@ class StockTraderUI(QMainWindow):
         panel.setMinimumWidth(0)
         panel.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(4, 8, 8, 8)
-        layout.setSpacing(6)
-
-        self.index_panel = IndexPanel()
-        layout.addWidget(self.index_panel)
+        layout.setContentsMargins(6, 8, 10, 8)
+        layout.setSpacing(8)
 
         book_card = Card("五档盘口")
         self.order_book = OrderBookWidget()
@@ -211,7 +238,7 @@ class StockTraderUI(QMainWindow):
             ("今开", "open"), ("最高", "high"), ("最低", "low"), ("昨收", "prev"),
             ("涨跌", "change"), ("振幅", "amplitude"), ("成交量(手)", "volume"),
             ("换手率", "turnover"),
-        ], columns=3)
+        ], columns=4)
         stats_card.add_row(self.stats)
         layout.addWidget(stats_card)
 
@@ -223,22 +250,15 @@ class StockTraderUI(QMainWindow):
         self.ticket.sell_clicked.connect(self._on_sell)
         layout.addWidget(self.ticket)
 
-        tabs = QTabWidget()
-        self.orders_panel = OrdersPanel("")
-        self.trades_panel = TradesPanel("")
-        self.positions_panel = PositionsPanel("")
-        self.orders_panel.cancel_requested.connect(self._on_cancel_order)
-        tabs.addTab(self.orders_panel, "委托")
-        tabs.addTab(self.trades_panel, "成交")
-        tabs.addTab(self.positions_panel, "持仓")
-        tabs.setFixedHeight(140)
-        layout.addWidget(tabs)
+        self.positions_panel = PositionsPanel("持仓")
+        self.positions_panel.setFixedHeight(140)
+        layout.addWidget(self.positions_panel)
         layout.addStretch(1)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll.setFixedWidth(388)
+        scroll.setFixedWidth(412)
         scroll.setWidget(panel)
         return scroll
 
@@ -299,7 +319,7 @@ class StockTraderUI(QMainWindow):
         self._update_topbar()
         self._update_charts()
         self._update_side(engine)
-        self._update_tables(engine)
+        self._update_records(engine)
         self._update_status()
         self.refresh_cost_ms = (time.perf_counter() - started) * 1000
 
@@ -344,11 +364,6 @@ class StockTraderUI(QMainWindow):
                                       f"日K · {self.config.symbol}")
 
     def _update_side(self, engine) -> None:
-        snapshot = self.market.index.snapshot()
-        index_values = [float(point["close"]) for point in self.market.index.path]
-        self.index_panel.update_index(snapshot, self.market.sentiment,
-                                      self.market.news["text"] if self.market.news else "",
-                                      index_values)
         asks = [(float(self.market.engine.asks[level][0].price),
                  sum(order.remaining for order in self.market.engine.asks[level])
                  // self.config.lot_size)
@@ -389,10 +404,7 @@ class StockTraderUI(QMainWindow):
                                     float(engine.best_ask_price() or 0),
                                     float(master.cash), master.tradable_stocks)
 
-    def _update_tables(self, engine) -> None:
-        master_id = str(self.market.master_account.user_id)
-        self.orders_panel.set_orders(engine.open_orders_for(master_id))
-        self.trades_panel.set_trades(engine.trades)
+    def _update_records(self, engine) -> None:
         master = self.market.master_account
         price = float(engine.current_price)
         unrealized = float(master.get_portfolio_value(engine.current_price)
@@ -400,6 +412,10 @@ class StockTraderUI(QMainWindow):
         self.positions_panel.update_position(
             self.config.symbol, master.total_stocks, master.tradable_stocks,
             float(master.average_cost), price, unrealized)
+        if self.orders_dialog is not None and self.orders_dialog.isVisible():
+            self.orders_dialog.refresh(engine.open_orders_for(str(master.user_id)))
+        if self.trades_dialog is not None and self.trades_dialog.isVisible():
+            self.trades_dialog.refresh(engine.trades)
 
     def _update_status(self) -> None:
         self.sentiment_label.setText(f"情绪 {self.market.sentiment:+.2f}")
@@ -521,6 +537,53 @@ class StockTraderUI(QMainWindow):
         if self.market.engine and self.market.engine.cancel_order(order_id):
             self._msg(f"已撤单 {order_id}")
             self._refresh_all()
+
+    def _cancel_all_orders(self) -> None:
+        if self.market.engine is None:
+            return
+        master_id = str(self.market.master_account.user_id)
+        orders = list(self.market.engine.open_orders_for(master_id))
+        for order in orders:
+            self.market.engine.cancel_order(order.order_id)
+        self._msg(f"已撤 {len(orders)} 笔委托")
+        self._refresh_all()
+
+    # ------------------------------------------------------------------ 菜单窗口
+    def _show_orders_dialog(self) -> None:
+        if self.orders_dialog is None:
+            self.orders_dialog = OrdersDialog(self)
+            self.orders_dialog.cancel_requested.connect(self._on_cancel_order)
+        master_id = str(self.market.master_account.user_id)
+        self.orders_dialog.refresh(self.market.engine.open_orders_for(master_id))
+        self.orders_dialog.show()
+        self.orders_dialog.raise_()
+        self.orders_dialog.activateWindow()
+
+    def _show_trades_dialog(self) -> None:
+        if self.trades_dialog is None:
+            self.trades_dialog = TradesDialog(self)
+        self.trades_dialog.refresh(self.market.engine.trades)
+        self.trades_dialog.show()
+        self.trades_dialog.raise_()
+        self.trades_dialog.activateWindow()
+
+    def _show_shortcuts(self) -> None:
+        QMessageBox.information(
+            self, "快捷键",
+            "Space    开始 / 暂停交易\n"
+            "F1       买入（按当前价格/数量）\n"
+            "F2       卖出（按当前价格/数量）\n"
+            "F5       保存存档\n"
+            "Ctrl+S   保存\n"
+            "Ctrl+O   读取存档\n"
+            "Ctrl+Q   退出")
+
+    def _show_about(self) -> None:
+        QMessageBox.information(
+            self, "关于",
+            "COWBOY 操盘手 V2\n"
+            "单机 A 股模拟交易 · 5 万 AI 散户市场\n"
+            "撮合 / 账户 / 大盘指数 / 散户行为画像 / 订单生命周期")
 
     # ------------------------------------------------------------------ 存档
     def _save_game(self) -> None:

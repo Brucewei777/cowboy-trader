@@ -39,7 +39,7 @@ def number_font(size: int = 12, bold: bool = False) -> QFont:
 STYLESHEET = f"""
 * {{
     font-family: "{FONT_UI}", "Segoe UI", "Microsoft YaHei";
-    font-size: 12px;
+    font-size: 13px;
     color: {TEXT};
 }}
 QMainWindow, QWidget#root {{
@@ -52,45 +52,45 @@ QFrame#card {{
 }}
 QLabel#cardTitle {{
     color: {TEXT_DIM};
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     letter-spacing: 1px;
     padding: 2px 0px;
 }}
 QLabel#muted {{ color: {TEXT_MUTED}; }}
 QLabel#dim {{ color: {TEXT_DIM}; }}
-QLabel#statName {{ color: {TEXT_DIM}; font-size: 11px; }}
-QLabel#statValue {{ color: {TEXT}; font-size: 12px; font-family: "{FONT_NUM}"; }}
+QLabel#statName {{ color: {TEXT_DIM}; font-size: 12px; }}
+QLabel#statValue {{ color: {TEXT}; font-size: 14px; font-family: "{FONT_NUM}"; }}
 QFrame#topbar {{
     background-color: {PANEL};
     border-bottom: 1px solid {BORDER};
 }}
 QLabel#brand {{
     color: {ACCENT};
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 700;
     letter-spacing: 2px;
 }}
 QLabel#symbol {{
     color: {TEXT};
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
 }}
 QLabel#bigPrice {{
     font-family: "{FONT_NUM}";
-    font-size: 24px;
+    font-size: 28px;
     font-weight: 700;
 }}
 QLabel#change {{
     font-family: "{FONT_NUM}";
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
 }}
 QPushButton {{
     background-color: {PANEL_ALT};
     border: 1px solid {BORDER};
     border-radius: 4px;
-    padding: 5px 12px;
+    padding: 6px 14px;
     color: {TEXT};
 }}
 QPushButton:hover {{ border-color: {ACCENT}; color: {ACCENT}; }}
@@ -138,10 +138,31 @@ QHeaderView::section {{
     color: {TEXT_MUTED};
     border: none;
     border-bottom: 1px solid {BORDER};
-    padding: 4px;
-    font-size: 11px;
+    padding: 6px;
+    font-size: 12px;
 }}
-QTableWidget::item {{ padding: 2px 4px; }}
+QTableWidget::item {{ padding: 4px 6px; font-size: 13px; }}
+QMenuBar {{
+    background-color: {PANEL};
+    border-bottom: 1px solid {BORDER};
+    padding: 2px 8px;
+}}
+QMenuBar::item {{
+    background: transparent;
+    color: {TEXT_DIM};
+    padding: 5px 12px;
+    border-radius: 4px;
+}}
+QMenuBar::item:selected {{ background-color: {PANEL_ALT}; color: {TEXT}; }}
+QMenu {{
+    background-color: {PANEL};
+    border: 1px solid {BORDER};
+    padding: 4px;
+}}
+QMenu::item {{ padding: 6px 28px 6px 16px; border-radius: 4px; }}
+QMenu::item:selected {{ background-color: #16233A; color: {TEXT}; }}
+QMenu::separator {{ height: 1px; background: {BORDER}; margin: 4px 8px; }}
+QDialog {{ background-color: {BG}; }}
 QTabWidget::pane {{ border: 1px solid {BORDER}; border-radius: 4px; }}
 QTabBar::tab {{
     background: transparent; color: {TEXT_MUTED};
