@@ -3,9 +3,10 @@
 单机模拟交易游戏：玩家在一个由 5 万个 AI 账户构成的限价订单簿市场里交易单只股票（600778），
 用 PySide6 展示分时图、K 线、五档盘口和资产。
 
-> 状态：**V2 核心已就绪，进入 UI/性能阶段**。
+> 状态：**V3：AI 画像分化 / 大盘指数 / 订单生命周期已完成，进入 UI 重写与性能阶段**。
 > - 升级前分析：[docs/PROJECT_ANALYSIS.md](docs/PROJECT_ANALYSIS.md)
 > - 升级计划与进度：[docs/UPGRADE_PLAN.md](docs/UPGRADE_PLAN.md)
+> - AI 行为设计：[docs/AI_BEHAVIOR.md](docs/AI_BEHAVIOR.md)
 > - V1 原代码归档：[legacy/v1](legacy/v1)
 
 ## 快速开始
@@ -23,12 +24,13 @@ cd src
 
 ```powershell
 cd src
-..\.venv\Scripts\python.exe ..\scripts\run_sim.py --days 3
+..\.venv\Scripts\python.exe ..\scripts\run_sim.py --days 3       # 行情/大盘/守恒报告
+..\.venv\Scripts\python.exe ..\scripts\analyze_ai.py             # 画像分布与 AI 行为统计
 ```
 
-输出每天的：开盘/最高/最低/收盘、涨跌幅、振幅、成交笔数/股数/金额、换手率、
-货币与股票守恒、负值账户、盘口挂单量。调参时可用 `--accounts-per-tick`、`--cash-unit`、
-`--size-pct-base` 等覆盖 `MarketConfig` 字段。
+`run_sim.py` 输出每天的：开盘/最高/最低/收盘、涨跌幅、振幅、成交笔数/股数/金额、换手率、
+大盘指数与情绪、AI 委托/撤单/追价/画像动作、货币与股票守恒、负值账户、盘口挂单量。
+调参时可用 `--accounts-per-tick`、`--index-tick-pct`、`--size-pct-base` 等覆盖 `MarketConfig` 字段。
 
 ## 测试
 
@@ -37,36 +39,43 @@ cd src
 ```
 
 覆盖：撮合价格-时间优先/部分成交/多档穿价/撤单/盘口排序；账户冻结/成交/撤单/T+1；
-随机长序列下的货币与股票守恒；5 万账户市场初始化；UI 相关接口兼容。
+订单生命周期（用户挂单索引/撤单释放/被动成交清理）；大盘指数每 tick 幅度与日线；
+AI 画像（活跃度 U 型、追涨/抄底方向、情绪/指数敏感度、尺寸倍数、流动性约束）；
+随机长序列下的货币与股票守恒；5 万账户市场初始化；存档与 UI 相关接口兼容。
 
 ## 目录
 
 ```
 src/                运行代码
-  config.py         所有可调参数（唯一配置入口）
-  DealMaker.py      限价订单簿 + 撮合引擎（价格由订单流产生）
+  config.py         所有可调参数（唯一配置入口，含画像/指数/情绪参数）
+  DealMaker.py      限价订单簿 + 撮合引擎 + 用户挂单索引（价格由订单流产生）
   TradingAccount.py 账户账务（冻结/成交/撤单/日结，单一事实源）
-  TradingModel.py   AI 订单流（主动/被动、方向、数量、报价）
-  Market.py         市场（5 万账户、按天建市、AI 驱动、存档）
-  MainUI.py         PySide6 界面（V2 UI 重写中）
+  TradingModel.py   AI 画像决策（追涨/抄底/噪声/价值/机构）、报价、尺寸、追价
+  MarketIndex.py    大盘指数（每 tick ±0.02% 随机变化）
+  Market.py         市场（5 万账户、画像分配、指数/情绪/消息、订单生命周期、存档）
+  MainUI.py         PySide6 界面（顶部显示大盘/情绪/消息；V3 UI 重写中）
   Tools.py          Decimal / 交易日工具
   original_data.pkl 600778 的 60 根日 K（2025-10-16 ~ 2026-01-09）
 tests/              pytest 回归测试
-scripts/            bootstrap_venv.ps1（环境）、run_sim.py（模拟/调参）、capture_ui.py（UI 冒烟+截图）
-docs/               分析报告、升级计划、UI 截图
+scripts/            bootstrap_venv.ps1（环境）、run_sim.py（模拟）、analyze_ai.py（行为统计）、capture_ui.py（截图）
+docs/               分析报告、升级计划、AI 行为设计、UI 截图
 analysis/           升级前的缺陷复现脚本与独立审计报告（历史证据，可删）
 legacy/             V1 原代码归档；src 中原型文件说明
 ```
 
-## 关键设计（V2）
+## 关键设计（V3）
 
 - **价格完全由买卖压力产生**：AI 一部分下「主动单」（穿价限价单）吃盘口，一部分下「被动单」排队；
   引擎按价格-时间优先撮合，最后一笔成交价即最新价。没有外力直接改价。
+- **AI 画像分化**：追涨、抄底、噪声、价值、机构五类交易者，动作频率、仓位、主动/被动、
+  对大盘/个股/情绪/开盘偏离的敏感度都不同（详见 [docs/AI_BEHAVIOR.md](docs/AI_BEHAVIOR.md)）。
+- **大盘指数**：每 tick 在 ±0.02% 内随机变化，影响 AI 的方向与激进程度；不反向强制个股价格。
+- **订单生命周期**：AI 会撤单、追价；挂单总量有上限，不会无限堆积。
+- **情绪与消息**：指数动量/个股涨跌驱动情绪，偶发利好/利空消息放大情绪（只影响 AI 行为）。
+- **日内 U 型活跃度**：开盘/收盘时段下单更密集。
 - **账务单一事实源**：下单冻结 / 成交 / 撤单 / 日结 四个动作更新资金与持仓，
   订单簿与账户不允许各自为政；货币与股票守恒由测试保证。
 - **收盘顺序**：先撤掉全部委托释放冻结，再做 T+1 日结（修复 V1 的结算顺序 bug）。
-- **规模校准**：AI 现金与流通市值 1:1 左右、单笔仓位为组合价值的千分之几，
-  日换手率约 2%，日内振幅 2%~5%。
 
 ## 环境说明
 

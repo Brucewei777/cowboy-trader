@@ -1,139 +1,232 @@
 # -*- coding: utf-8 -*-
-"""AI 订单流模型（V2 重写）。
+"""AI 交易者模型（V3）：画像分化 + 大盘/情绪 + 订单生命周期。
 
-每个 tick 由 Market 采样若干账户，调用 `decide()` 得到一条委托：
-- **主动单**：穿价限价单（买价 ≥ 卖一 / 卖价 ≤ 买一），成交后推动最新价；
-- **被动单**：挂在现价下方（买）或上方（卖）排队。
+每一类 AI（画像 PersonaSpec）有各自的行为参数：
+- 动作频率、下单尺寸、主动/被动倾向；
+- 对大盘涨跌、个股涨跌、市场情绪、开盘价偏离的敏感度（正=顺势，负=逆向）；
+- 撤单/追价概率与最大挂单数。
 
-方向由「财富分层基础概率 + 当日趋势 + 开盘价锚定」共同决定；
-数量由账户风险档位决定，限制在组合价值的一小部分，避免旧版「单笔吃掉 20%~100% 现金」的问题。
-价格只由撮合成交决定——模型只负责产生订单，不直接改价。
+价格仍然只由撮合成交产生——模型只决定「下什么单 / 撤什么单」，
+大盘指数与情绪只影响 AI 的**下单行为**，不直接改价。
 """
 from __future__ import annotations
 
+import math
 import random
+from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
 
-from config import MarketConfig, D
+from config import MarketConfig, PersonaSpec, D
 
 
 def q2(value) -> Decimal:
     return D(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def clip(value: float, low: float = -1.0, high: float = 1.0) -> float:
+    return max(low, min(high, value))
+
+
+@dataclass
+class MarketContext:
+    """Market 每个 tick 传给 AI 的市场环境快照。"""
+
+    progress: float = 0.0                  # 当日进度 0~1
+    activity: float = 1.0                  # 日内活跃度倍数（U 型，均值≈1）
+    index_level: float = 0.0
+    index_tick_return_pct: float = 0.0     # 本 tick 大盘涨跌幅(%)
+    index_day_change_pct: float = 0.0      # 大盘当日涨跌幅(%)
+    index_trend_pct: float = 0.0           # 大盘最近 N tick 涨跌幅(%)
+    stock_day_change_pct: float = 0.0      # 个股当日涨跌幅(%)
+    stock_trend_pct: float = 0.0           # 个股最近 N tick 涨跌幅(%)
+    sentiment: float = 0.0                 # 市场情绪 -1~1
+    news_text: str = ""                    # 当前生效的消息（"利好"/"利空"/空）
+
+
 class TradingModel:
     """订单流 AI。"""
+
+    CURVE_STEPS = 100
 
     def __init__(self, config: Optional[MarketConfig] = None, rng: Optional[random.Random] = None):
         self.config = config or MarketConfig()
         self.rng = rng or random.Random(self.config.seed)
+        self._activity_curve = self._build_activity_curve()
 
-    # ------------------------------------------------------------------ 方向
-    def _tier(self, total_value: Decimal) -> int:
-        for i, threshold in enumerate(self.config.tier_thresholds):
-            if total_value >= threshold:
-                return i
-        return len(self.config.tier_thresholds)
-
-    def _direction_probs(self, tier: int, price: Decimal, anchor: Decimal):
-        buy, hold, sell = self.config.intent_up[tier]
-        deviation = 0.0
-        if anchor and anchor > 0:
-            deviation = float((price - anchor) / anchor)
-        if deviation < 0:
-            buy, hold, sell = sell, hold, buy
-        # 价格偏离开盘价过多时，反向交易概率提高（行为层面的均值回归）
-        revert_pct = self.config.anchor_revert_pct
-        if revert_pct > 0 and abs(deviation) > revert_pct:
-            strength = min(1.0, abs(deviation) / revert_pct - 1.0) * self.config.anchor_revert_strength
-            if deviation > 0:
-                sell += strength
-            else:
-                buy += strength
-        total = buy + hold + sell
-        if total <= 0:
-            return 0.0, 1.0, 0.0
-        return buy / total, hold / total, sell / total
-
-    # ------------------------------------------------------------------ 决策
-    def decide(self, account, engine) -> Optional[dict]:
-        """返回 {'side','price','quantity'} 或 None（观望/不满足条件）。"""
+    # ------------------------------------------------------------------ 日内活跃度
+    def _build_activity_curve(self):
         cfg = self.config
-        price = engine.current_price
-        if price is None or price <= 0:
-            return None
-        anchor = engine.open_price if engine.open_price else price
-        total_value = account.get_portfolio_value(price)
-        tier = self._tier(total_value)
-        p_buy, _p_hold, p_sell = self._direction_probs(tier, price, anchor)
+        tau = max(1e-6, cfg.activity_tau)
+        values = []
+        for i in range(self.CURVE_STEPS + 1):
+            x = i / self.CURVE_STEPS
+            w = (1.0
+                 + cfg.activity_open_boost * math.exp(-x / tau)
+                 + cfg.activity_close_boost * math.exp(-(1.0 - x) / tau))
+            values.append(w)
+        mean = sum(values) / len(values)
+        return tuple(v / mean for v in values)
 
-        roll = self.rng.random()
-        if roll < p_buy:
-            side = "BUY"
-        elif roll < p_buy + p_sell:
-            side = "SELL"
-        else:
-            return None
+    def activity_at(self, progress: float) -> float:
+        idx = int(clip(progress, 0.0, 1.0) * self.CURVE_STEPS)
+        return self._activity_curve[min(idx, self.CURVE_STEPS)]
 
-        aggressive = self.rng.random() < cfg.p_aggressive
+    # ------------------------------------------------------------------ 信号
+    def _persona(self, account) -> PersonaSpec:
+        name = getattr(account, "persona", "noise")
+        return self.config.personas.get(name, self.config.personas["noise"])
+
+    def _signals(self, account, engine, ctx: MarketContext):
+        open_price = float(engine.open_price) if engine.open_price else 0.0
+        price = float(engine.current_price)
+        reversion = (price - open_price) / open_price * 100 if open_price else 0.0
+        return {
+            # 大盘：当日涨跌为主、最近 N tick 动量为辅（0.06% / 0.04% 视为满分）
+            "index": clip(0.6 * clip(ctx.index_day_change_pct / 0.06)
+                          + 0.4 * clip(ctx.index_trend_pct / 0.04)),
+            # 个股：当日 + 最近动量
+            "stock": clip(0.5 * clip(ctx.stock_day_change_pct / 1.2)
+                          + 0.5 * clip(ctx.stock_trend_pct / 0.8)),
+            "sentiment": clip(ctx.sentiment),
+            "reversion": clip(reversion / 1.5),
+        }
+
+    def _score(self, persona: PersonaSpec, signals) -> float:
+        return (persona.index_sens * signals["index"]
+                + persona.stock_sens * signals["stock"]
+                + persona.sentiment_sens * signals["sentiment"]
+                + persona.reversion_sens * signals["reversion"]
+                # 所有画像共有的均值回归项：价格偏离越大，反向概率越高，抑制单边
+                + self.config.common_reversion_sens * signals["reversion"]
+                + persona.bias)
+
+    # ------------------------------------------------------------------ 报价
+    def _limit_price(self, account, engine, persona: PersonaSpec,
+                     side: str, aggressive: bool, ctx: MarketContext) -> Optional[Decimal]:
+        cfg = self.config
         tick = cfg.price_tick
-        best_bid = engine.best_bid_price()
+        price = engine.current_price
         best_ask = engine.best_ask_price()
-
+        best_bid = engine.best_bid_price()
         if side == "BUY":
             if aggressive:
-                base = best_ask if best_ask is not None else price
-                limit = base + tick * self.rng.randint(0, cfg.aggressive_ticks)
+                if best_ask is not None:
+                    limit = best_ask + tick * self.rng.randint(0, max(1, persona.aggr_ticks))
+                else:
+                    limit = price          # 无对手盘时不加价，避免把价格「凭空抬高」
             else:
-                limit = price - tick * self.rng.randint(1, cfg.passive_ticks)
+                limit = price - tick * self.rng.randint(1, max(1, persona.passive_ticks))
                 if best_ask is not None and limit >= best_ask:
                     limit = best_ask - tick
         else:
             if aggressive:
-                base = best_bid if best_bid is not None else price
-                limit = base - tick * self.rng.randint(0, cfg.aggressive_ticks)
+                if best_bid is not None:
+                    limit = best_bid - tick * self.rng.randint(0, max(1, persona.aggr_ticks))
+                else:
+                    limit = price
             else:
-                limit = price + tick * self.rng.randint(1, cfg.passive_ticks)
+                limit = price + tick * self.rng.randint(1, max(1, persona.passive_ticks))
                 if best_bid is not None and limit <= best_bid:
                     limit = best_bid + tick
-
         limit = q2(limit)
         if limit <= 0:
             return None
-
-        if cfg.enforce_price_limit and anchor > 0:
+        if cfg.enforce_price_limit and engine.open_price:
+            anchor = engine.open_price
             low = q2(anchor * (Decimal("1") - cfg.price_limit_pct))
             high = q2(anchor * (Decimal("1") + cfg.price_limit_pct))
             if limit > high:
                 limit = high
             elif limit < low:
                 limit = low
+        return limit
 
-        size_pct = min(cfg.size_pct_base * account.risk_preference, cfg.size_pct_max)
+    # ------------------------------------------------------------------ 数量
+    def _size(self, account, engine, price: Decimal, side: str, persona: PersonaSpec,
+              ctx: MarketContext, cap_quantity: int = 0) -> int:
+        cfg = self.config
         lot = cfg.lot_size
-        notional = total_value * D(size_pct)   # 买卖都用「组合价值×比例」，保证双向流量平衡
+        total_value = account.get_portfolio_value(price)
+        size_pct = min(cfg.size_pct_base * account.risk_preference * persona.size_mult,
+                       cfg.size_pct_max)
+        notional = total_value * D(size_pct)
 
+        # 流动性约束：单笔不超过对手盘前 5 档可见深度的比例，避免一笔单扫穿盘口
+        depth = 0
+        if side == "BUY":
+            for level in engine.ask_prices[:5]:
+                depth += sum(o.remaining for o in engine.asks.get(level, ()))
+        else:
+            for level in engine.bid_prices[-5:]:
+                depth += sum(o.remaining for o in engine.bids.get(level, ()))
+        if depth > 0:
+            liquidity_cap = max(lot, int(depth * cfg.max_order_depth_ratio))
+            cap_quantity = liquidity_cap if cap_quantity <= 0 else min(cap_quantity, liquidity_cap)
         if side == "BUY":
             budget = min(notional, account.cash)
+            if cap_quantity > 0:
+                budget = min(budget, price * cap_quantity)
             if budget <= 0:
-                return None
-            lots = int(budget / (limit * lot))
+                return 0
+            lots = int(budget / (price * lot))
             if lots < 1:
-                if account.cash < limit * lot:
-                    return None
+                if account.cash < price * lot:
+                    return 0
                 lots = 1
+            quantity = lots * lot
+            if cap_quantity > 0:
+                quantity = min(quantity, (cap_quantity // lot) * lot)
+            return quantity if quantity >= lot else 0
         else:
+            available = account.tradable_stocks
+            if cap_quantity > 0:
+                available = min(available, cap_quantity)
             lots = int(notional / (price * lot))
             if lots < 1:
-                if account.tradable_stocks < lot:
-                    return None
+                if available < lot:
+                    return 0
                 lots = 1
-            lots = min(lots, account.tradable_stocks // lot)
-            if lots < 1:
-                return None
+            lots = min(lots, available // lot)
+            return lots * lot
 
-        quantity = lots * lot
+    # ------------------------------------------------------------------ 决策
+    def decide(self, account, engine, ctx: Optional[MarketContext] = None) -> Optional[dict]:
+        persona = self._persona(account)
+        ctx = ctx or MarketContext(activity=1.0)
+        act_prob = clip(persona.activity * ctx.activity, 0.0, 1.0)
+        if self.rng.random() > act_prob:
+            return None
+
+        signals = self._signals(account, engine, ctx)
+        score = self._score(persona, signals)
+        p_buy = 0.5 + 0.5 * math.tanh(1.5 * score)
+        side = "BUY" if self.rng.random() < p_buy else "SELL"
+
+        p_aggr = clip(persona.aggressive
+                      + 0.15 * abs(signals["stock"])
+                      + 0.10 * abs(signals["sentiment"])
+                      + 0.10 * abs(signals["index"]), 0.05, 0.95)
+        aggressive = self.rng.random() < p_aggr
+        limit = self._limit_price(account, engine, persona, side, aggressive, ctx)
+        if limit is None:
+            return None
+        quantity = self._size(account, engine, limit, side, persona, ctx)
         if quantity <= 0:
             return None
-        return {"side": side, "price": limit, "quantity": quantity}
+        return {"side": side, "price": limit, "quantity": quantity, "aggressive": aggressive}
+
+    def quote_for_order(self, account, engine, ctx: MarketContext,
+                        side: str, remaining: int) -> Optional[dict]:
+        """为「撤单追价」重新报价：按剩余数量重新挂一单。"""
+        persona = self._persona(account)
+        signals = self._signals(account, engine, ctx)
+        p_aggr = clip(persona.aggressive + 0.25 + 0.10 * abs(signals["stock"]), 0.05, 0.95)
+        aggressive = self.rng.random() < p_aggr
+        limit = self._limit_price(account, engine, persona, side, aggressive, ctx)
+        if limit is None:
+            return None
+        quantity = self._size(account, engine, limit, side, persona, ctx, cap_quantity=remaining)
+        if quantity <= 0:
+            return None
+        return {"side": side, "price": limit, "quantity": quantity, "aggressive": aggressive}

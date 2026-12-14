@@ -1,30 +1,31 @@
 # -*- coding: utf-8 -*-
-"""市场（V2 重写）：账户池、按天建市、AI 驱动、收盘结算、存档。
+"""市场（V3）：账户池 + 画像分化 + 大盘指数 + 情绪/消息 + 订单生命周期 + 存档。
 
-与旧版相比：
-- 账户生成修正（5 万个 AI 账户全部持股、总股本精确、现金档位按 config）；
-- 每 tick 采样 `accounts_per_tick` 个 AI 账户产生订单流；
-- 收盘顺序修正：先撤掉全部委托（释放冻结），再做账户日结（T+1 解禁）；
-- 提供 `summary()` 供守恒/行情测试与调参脚本使用；
-- `save()` / `load()` 支持存档续玩（UI 下一阶段接入）。
+每 tick 的顺序：
+1. 撮合引擎推进模拟时钟；
+2. 大盘指数按配置幅度随机变化（默认 ±0.02%）；
+3. 更新市场情绪、按概率触发突发消息；
+4. 构建市场环境快照（大盘涨跌、个股涨跌、情绪、日内活跃度）；
+5. 采样 `accounts_per_tick` 个 AI 账户：先做委托管理（撤单/追价），再按画像决策下新单。
 """
 from __future__ import annotations
 
 import pickle
 import random
 import uuid
+from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 from typing import Dict, List, Optional
 
 import numpy as np
 import pandas as pd
-from scipy.stats import pareto
 
 from config import MarketConfig, D
-from DealMaker import StockMatchingEngine
+from DealMaker import StockMatchingEngine, q2
+from MarketIndex import MarketIndex
 from TradingAccount import TradingAccount
-from TradingModel import TradingModel
+from TradingModel import MarketContext, TradingModel, clip
 from Tools import UtilTools
 
 
@@ -38,12 +39,22 @@ class ShareMarket:
         self.master_account: Optional[TradingAccount] = None
         self.ai_accounts_keys: List[str] = []
         self.date_array: List[str] = []
-        self.date_index: int = -1     # -1 表示新游戏
+        self.date_index: int = -1
         self.trading_model = TradingModel(self.config)
+        self.index = MarketIndex(self.config, random.Random(self.config.seed + 7))
         self.rng = random.Random(self.config.seed + 1)
         self.np_rng = np.random.default_rng(self.config.seed)
         self.last_close: Decimal = self.config.open_price
         self.daily_summary: List[dict] = []
+
+        # 情绪 / 消息
+        self.sentiment: float = 0.0
+        self.news: Optional[dict] = None
+        self.news_log: List[dict] = []
+
+        # 行为统计（给 run_sim / analyze_ai 用）
+        self.behavior_stats: Counter = Counter()
+        self.persona_actions: Counter = Counter()
 
     # ------------------------------------------------------------------ 数据文件
     def _data_path(self, name: str) -> Optional[Path]:
@@ -54,7 +65,6 @@ class ShareMarket:
         return None
 
     def load_trans_data(self) -> Optional[pd.DataFrame]:
-        """新游戏返回历史 K 线；续玩（date_index >= 0）返回 None。"""
         if self.date_index < 0:
             path = self._data_path(self.config.history_file)
             if path is not None:
@@ -63,10 +73,36 @@ class ShareMarket:
 
     # ------------------------------------------------------------------ 建市
     def build_market(self, open_price=None) -> None:
-        """（重新）建立当日撮合引擎；首次调用会初始化账户池。"""
         price = D(open_price) if open_price is not None else self.config.open_price
         self.engine = StockMatchingEngine(self.config, open_price=price)
+        self.index.start_day()
         self._load_data()
+        self._seed_order_book(price)
+
+    def _seed_order_book(self, open_price) -> None:
+        """开盘前挂一批隔夜限价单，给订单簿初始深度（模拟隔夜委托）。"""
+        if self.engine is None or not self.ai_accounts_keys:
+            return
+        cfg = self.config
+        lot = cfg.lot_size
+        base = float(open_price)
+        tick = float(cfg.price_tick)
+        per_account_lots = max(1, cfg.seed_lots_per_level // max(1, cfg.seed_accounts_per_level))
+        needed = cfg.seed_levels * 2 * cfg.seed_accounts_per_level
+        candidates = self.rng.sample(self.ai_accounts_keys,
+                                     min(needed * 2, len(self.ai_accounts_keys)))
+        idx = 0
+        for level in range(cfg.seed_levels):
+            offset = tick * (level + 1)
+            for side, raw_price in (("BUY", base - offset), ("SELL", base + offset)):
+                price = q2(raw_price)
+                if price <= 0:
+                    continue
+                for _ in range(cfg.seed_accounts_per_level):
+                    key = candidates[idx % len(candidates)]
+                    idx += 1
+                    quantity = per_account_lots * lot
+                    self.engine.submit_order(side, price, quantity, key)
 
     def _load_data(self) -> None:
         if self.date_index < 0:
@@ -86,71 +122,217 @@ class ShareMarket:
         self.ai_accounts_keys = list(self.accounts.keys())
         self.accounts[str(self.master_account.user_id)] = self.master_account
         self.last_close = cfg.open_price
+        self.sentiment = 0.0
+        self.news = None
+        self.news_log = []
+        self.behavior_stats = Counter()
+        self.persona_actions = Counter()
 
+    # ------------------------------------------------------------------ 账户生成
     def generate_account(self, amount: int) -> None:
-        """生成 AI 账户：Pareto 持股（每人至少 1 手）、分档现金、风险偏好。"""
+        """生成 AI 账户：对数正态持股/现金 + 按财富分配画像。"""
         cfg = self.config
         n = int(amount)
         if n <= 0:
             return
-        samples = pareto.rvs(cfg.pareto_alpha, size=n, random_state=int(self.np_rng.integers(0, 2**31 - 1)))
-        lots_total = cfg.ai_shares_total // cfg.lot_size
-        scaled = samples / samples.sum() * lots_total
-        lots = np.maximum(1, np.round(scaled).astype(np.int64))
+        lot = cfg.lot_size
+        lots_total = cfg.ai_shares_total // lot
+
+        weights = self.np_rng.lognormal(mean=cfg.holdings_lognormal_mu,
+                                        sigma=cfg.holdings_lognormal_sigma, size=n)
+
+        def lots_sum(scale: float) -> int:
+            return int(np.maximum(1, np.round(weights * scale)).sum())
+
+        lo, hi = 0.0, float(lots_total)
+        for _ in range(64):
+            mid = (lo + hi) / 2.0
+            if lots_sum(mid) <= lots_total:
+                lo = mid
+            else:
+                hi = mid
+        lots = np.maximum(1, np.round(weights * lo).astype(np.int64))
 
         diff = lots_total - int(lots.sum())
-        if diff != 0:
-            steps = min(abs(diff), n * 10)
-            for _ in range(steps):
-                idx = int(self.np_rng.integers(0, n))
-                if diff > 0:
-                    lots[idx] += 1
-                    diff -= 1
-                elif lots[idx] > 1:
-                    lots[idx] -= 1
-                    diff += 1
-                if diff == 0:
-                    break
-        if diff != 0:
-            # 极端兜底：把差额加到最大持仓上
-            lots[int(np.argmax(lots))] += diff
+        if diff > 0:
+            idx = self.np_rng.integers(0, n, size=diff)
+            np.add.at(lots, idx, 1)
+        elif diff < 0:
+            adjust = np.where(lots > 1)[0]
+            for _ in range(-diff):
+                i = int(adjust[self.np_rng.integers(0, len(adjust))])
+                lots[i] -= 1
+                if lots[i] <= 1:
+                    adjust = np.where(lots > 1)[0]
+                    if len(adjust) == 0:
+                        break
 
-        levels = cfg.cash_levels
-        cash_probs = np.array(cfg.cash_probs, dtype=float)
-        cash_probs = cash_probs / cash_probs.sum()   # 容错：配置里的概率允许有微小舍入误差
-        cash_arr = self.np_rng.choice(np.array(levels, dtype=np.int64), size=n, p=cash_probs)
-        jitter = self.np_rng.normal(0.0, cfg.cash_jitter, size=n)
+        cash = self.np_rng.lognormal(mean=cfg.cash_lognormal_mu,
+                                     sigma=cfg.cash_lognormal_sigma, size=n)
         price = self.engine.open_price if self.engine is not None else cfg.open_price
-        user_ids = [uuid.uuid4() for _ in range(n)]
+
+        created = []
         for i in range(n):
-            cash = D(int(cash_arr[i]) * cfg.cash_unit) * (Decimal("1") + D(round(float(jitter[i]), 4)))
-            if cash < Decimal("1000"):
-                cash = Decimal("1000")
-            acct = TradingAccount(cash, int(lots[i]) * cfg.lot_size)
-            acct.user_id = user_ids[i]
-            acct.cal_risk_prefer(price)
+            raw_cash = max(cfg.cash_min, int(round(float(cash[i]))))
+            acct = TradingAccount(Decimal(raw_cash), int(lots[i]) * lot)
             self.accounts[str(acct.user_id)] = acct
+            created.append(acct)
+
+        # 按总资产分配画像：头部为机构、其次价值型，其余零售/噪声
+        values = np.array([float(a.get_portfolio_value(price)) for a in created])
+        order = np.argsort(-values)
+        n_inst = max(1, int(round(n * cfg.institution_fraction)))
+        n_value = max(1, int(round(n * cfg.value_fraction)))
+        for rank, idx in enumerate(order):
+            if rank < n_inst:
+                created[idx].persona = "institution"
+            elif rank < n_inst + n_value:
+                created[idx].persona = "value"
+            else:
+                names = [p for p, _w in cfg.retail_mix]
+                probs = [w for _p, w in cfg.retail_mix]
+                created[idx].persona = self.rng.choices(names, probs, k=1)[0]
+            created[idx].cal_risk_prefer(price)
 
     # ------------------------------------------------------------------ 行情推进
     def run_market(self) -> None:
-        """推进一个 tick：AI 订单流进入撮合引擎。"""
         if self.engine is None:
             return
         self.engine.tick()
+        tick_return = self.index.tick(self.engine.sim_time)
+        self._update_sentiment(tick_return)
+        ctx = self._build_context()
+
         keys = self.ai_accounts_keys
         if not keys:
             return
-        sample_size = min(self.config.accounts_per_tick, len(keys))
+        cfg = self.config
+        sample_size = min(cfg.accounts_per_tick, len(keys))
         for key in self.rng.sample(keys, sample_size):
             account = self.accounts.get(key)
             if account is None:
                 continue
-            spec = self.trading_model.decide(account, self.engine)
-            if spec:
-                self.engine.submit_order(spec["side"], spec["price"], spec["quantity"], key)
+            persona = cfg.personas.get(account.persona, cfg.personas["noise"])
+
+            # 1) 订单生命周期：撤单 / 追价
+            if self.engine.user_orders.get(key) and self.rng.random() < persona.cancel_p * ctx.activity:
+                self._manage_orders(key, account, persona, ctx)
+
+            # 2) 新委托：挂单数达到上限就不再下单
+            open_count = len(self.engine.user_orders.get(key, ()))
+            if open_count >= persona.max_orders:
+                continue
+            spec = self.trading_model.decide(account, self.engine, ctx)
+            if not spec:
+                continue
+            order, trades = self.engine.submit_order(spec["side"], spec["price"],
+                                                     spec["quantity"], key)
+            if order is None:
+                continue
+            self.behavior_stats["orders"] += 1
+            self.behavior_stats["buy" if spec["side"] == "BUY" else "sell"] += 1
+            if spec.get("aggressive"):
+                self.behavior_stats["aggressive"] += 1
+            if trades:
+                self.behavior_stats["filled_qty"] += sum(t["qty"] for t in trades)
+            self.persona_actions[account.persona] += 1
+
+        # 3) 挂单总量上限：超过后撤销最老的一批，避免订单簿无限膨胀
+        if len(self.engine.orders) > cfg.max_open_orders:
+            stale = list(self.engine.orders.keys())[:cfg.stale_cancel_per_tick]
+            for order_id in stale:
+                if self.engine.cancel_order(order_id):
+                    self.behavior_stats["cancel"] += 1
+                    self.behavior_stats["stale_cancel"] += 1
+
+    def _manage_orders(self, key: str, account: TradingAccount, persona, ctx: MarketContext) -> None:
+        orders = self.engine.open_orders_for(key)
+        if not orders:
+            return
+        order = self.rng.choice(orders)
+        self.behavior_stats["manage"] += 1
+        if self.rng.random() < persona.chase_p:
+            side, remaining = order.side, order.remaining
+            self.engine.cancel_order(order.order_id)
+            self.behavior_stats["cancel"] += 1
+            spec = self.trading_model.quote_for_order(account, self.engine, ctx, side, remaining)
+            if not spec:
+                return
+            new_order, _trades = self.engine.submit_order(spec["side"], spec["price"],
+                                                          spec["quantity"], key)
+            if new_order is not None:
+                self.behavior_stats["chase"] += 1
+                self.behavior_stats["orders"] += 1
+        else:
+            self.engine.cancel_order(order.order_id)
+            self.behavior_stats["cancel"] += 1
+
+    def _update_sentiment(self, tick_return: float) -> None:
+        cfg = self.config
+        idx_day = self.index.day_change_pct
+        idx_trend = self.index.trend_pct()
+        stock_day = 0.0
+        if self.engine is not None and self.engine.open_price:
+            stock_day = float((self.engine.current_price - self.engine.open_price)
+                              / self.engine.open_price * 100)
+        base = clip(0.6 * clip(idx_day / 0.20) + 0.4 * clip(idx_trend / 0.15)
+                    + 0.3 * clip(stock_day / 3.0))
+        self.sentiment = self.sentiment * cfg.sentiment_decay + base * (1.0 - cfg.sentiment_decay)
+
+        if self.news is None and self.rng.random() < cfg.news_prob_per_tick:
+            direction = 1 if self.rng.random() < 0.5 else -1
+            text = "利好" if direction > 0 else "利空"
+            self.news = {"text": text, "dir": direction,
+                         "strength": cfg.news_strength,
+                         "remaining": cfg.news_decay_ticks,
+                         "total": cfg.news_decay_ticks}
+            self.sentiment = clip(self.sentiment + direction * cfg.news_strength)
+            self.behavior_stats["news"] += 1
+            progress = self._progress()
+            self.news_log.append({"text": text, "progress": round(progress, 3)})
+
+        if self.news is not None:
+            self.news["remaining"] -= 1
+            self.sentiment = clip(self.sentiment + self.news["dir"] * 0.02)
+            if self.news["remaining"] <= 0:
+                self.news = None
+        self.sentiment = clip(self.sentiment)
+
+    def _progress(self) -> float:
+        engine = self.engine
+        if engine is None or engine.sim_start is None or engine.sim_time is None:
+            return 0.0
+        total = (engine.sim_end - engine.sim_start).total_seconds()
+        if total <= 0:
+            return 0.0
+        return clip((engine.sim_time - engine.sim_start).total_seconds() / total, 0.0, 1.0)
+
+    def _build_context(self) -> MarketContext:
+        engine = self.engine
+        price = engine.current_price
+        open_price = engine.open_price
+        stock_day = float((price - open_price) / open_price * 100) if open_price else 0.0
+        stock_trend = 0.0
+        n = self.config.index_trend_ticks
+        if len(engine.price_path) > n:
+            start = engine.price_path[-1 - n]["close"]
+            if start:
+                stock_trend = (float(price) - start) / start * 100
+        progress = self._progress()
+        return MarketContext(
+            progress=progress,
+            activity=self.trading_model.activity_at(progress),
+            index_level=self.index.level,
+            index_tick_return_pct=self.index.last_return * 100,
+            index_day_change_pct=self.index.day_change_pct,
+            index_trend_pct=self.index.trend_pct(),
+            stock_day_change_pct=stock_day,
+            stock_trend_pct=stock_trend,
+            sentiment=self.sentiment,
+            news_text=self.news["text"] if self.news else "",
+        )
 
     def close_market(self) -> None:
-        """收盘：先撤单释放冻结，再账户日结（T+1 解禁）。"""
         if self.engine is None:
             return
         self.engine.settlement()
@@ -166,6 +348,8 @@ class ShareMarket:
             "trades": len(self.engine.trades),
             "high": str(self.engine.high_price),
             "low": str(self.engine.low_price),
+            "index_close": round(self.index.level, 2),
+            "index_change_pct": round(self.index.day_change_pct, 2),
         })
 
     # ------------------------------------------------------------------ 健康检查
@@ -180,6 +364,7 @@ class ShareMarket:
             for field in negatives:
                 if getattr(account, field) < 0:
                     negatives[field] += 1
+        personas = Counter(account.persona for account in self.accounts.values())
         return {
             "accounts": len(self.accounts),
             "money": money,
@@ -193,6 +378,11 @@ class ShareMarket:
             "trades": len(self.engine.trades) if self.engine else 0,
             "book_bid": sum(len(v) for v in self.engine.bids.values()) if self.engine else 0,
             "book_ask": sum(len(v) for v in self.engine.asks.values()) if self.engine else 0,
+            "index": self.index.snapshot(),
+            "sentiment": round(self.sentiment, 3),
+            "news": self.news["text"] if self.news else "",
+            "personas": dict(personas),
+            "behavior": dict(self.behavior_stats),
         }
 
     # ------------------------------------------------------------------ 存档
@@ -201,13 +391,16 @@ class ShareMarket:
         target = Path(path) if path else Path(cfg.save_file)
         with open(target, "wb") as f:
             pickle.dump({
-                "version": 2,
+                "version": 3,
                 "date_index": self.date_index,
                 "date_array": self.date_array,
                 "accounts": self.accounts,
                 "master_id": str(self.master_account.user_id) if self.master_account else None,
                 "last_close": self.last_close,
                 "daily_summary": self.daily_summary,
+                "index_level": self.index.level,
+                "sentiment": self.sentiment,
+                "news_log": self.news_log,
                 "config": cfg,
             }, f, protocol=pickle.HIGHEST_PROTOCOL)
         return str(target)
@@ -225,9 +418,11 @@ class ShareMarket:
         self.master_account = self.accounts.get(str(master_id)) if master_id else None
         self.last_close = data.get("last_close", self.config.open_price)
         self.daily_summary = data.get("daily_summary", [])
+        self.index.level = float(data.get("index_level", self.index.level))
+        self.sentiment = float(data.get("sentiment", 0.0))
+        self.news_log = data.get("news_log", [])
         self.ai_accounts_keys = [key for key in self.accounts.keys()
                                  if not self.master_account or key != str(self.master_account.user_id)]
 
     def destroy_market(self) -> str:
-        """旧接口兼容：退出时保存。"""
         return self.save()

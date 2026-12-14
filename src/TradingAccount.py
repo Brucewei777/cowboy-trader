@@ -29,6 +29,7 @@ class TradingAccount:
     __slots__ = (
         "user_id", "cash", "freeze_cash", "tradable_stocks", "untradable_stocks",
         "freeze_stock", "risk_preference", "history", "initial_capital", "record_history",
+        "persona",
     )
 
     def __init__(self, initial_cash=Decimal("100000"), initial_stocks: int = 0,
@@ -43,6 +44,7 @@ class TradingAccount:
         self.history = []
         self.record_history = False
         self.initial_capital = self.cash  # 初始资金；持仓成本不便单独追踪，先记录现金
+        self.persona = "noise"            # AI 行为画像（Market 生成时分配）
 
     # ------------------------------------------------------------------ 统计
     @property

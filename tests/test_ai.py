@@ -1,34 +1,58 @@
 # -*- coding: utf-8 -*-
-"""AI 订单流模型测试：委托合法性、主动/被动报价、方向概率、价格限制。"""
-import random
+"""AI 画像与订单流测试：活跃度曲线、方向敏感度、尺寸、报价、报价上限。"""
 from decimal import Decimal
 
 from DealMaker import StockMatchingEngine
 from TradingAccount import TradingAccount
-from TradingModel import TradingModel
+from TradingModel import MarketContext, TradingModel
 from config import MarketConfig
 
 
-def make_ctx(price="7.20", open_price="7.20", cash="1000000", stocks=10000, **cfg_kwargs):
-    params = dict(open_price=Decimal(open_price), seed=42)
-    params.update(cfg_kwargs)
-    cfg = MarketConfig(**params)
+def make_ctx(price="7.20", open_price="7.20", cash="1000000", stocks=10000,
+             persona="noise", risk=3, **cfg_over):
+    cfg = MarketConfig(seed=42, **cfg_over)
     engine = StockMatchingEngine(cfg, open_price=cfg.open_price)
     engine.open_price = Decimal(open_price)
     engine.current_price = Decimal(price)
-    account = TradingAccount(Decimal(cash), stocks)
+    account = TradingAccount(Decimal(cash), stocks, risk_preference=risk)
+    account.persona = persona
     engine.set_accounts({str(account.user_id): account})
     return cfg, engine, account
 
 
-def test_decide_returns_valid_specs():
+def make_context(**over) -> MarketContext:
+    base = dict(progress=0.3, activity=1.0, index_level=3200.0,
+                index_tick_return_pct=0.0, index_day_change_pct=0.0,
+                index_trend_pct=0.0, stock_day_change_pct=0.0,
+                stock_trend_pct=0.0, sentiment=0.0, news_text="")
+    base.update(over)
+    return MarketContext(**base)
+
+
+def collect(model, account, engine, context, n=4000):
+    specs = []
+    for _ in range(n):
+        spec = model.decide(account, engine, context)
+        if spec:
+            specs.append(spec)
+    return specs
+
+
+def test_activity_curve_is_u_shaped_and_normalized():
+    model = TradingModel(MarketConfig(seed=1))
+    assert model.activity_at(0.0) > model.activity_at(0.5)
+    assert model.activity_at(1.0) > model.activity_at(0.5)
+    mean = sum(model._activity_curve) / len(model._activity_curve)
+    assert abs(mean - 1.0) < 0.02
+
+
+def test_decide_specs_are_valid():
     cfg, engine, account = make_ctx()
-    model = TradingModel(cfg, random.Random(42))
+    model = TradingModel(cfg)
+    specs = collect(model, account, engine, make_context(activity=2.0))
+    assert specs
     sides = set()
-    for _ in range(500):
-        spec = model.decide(account, engine)
-        if spec is None:
-            continue
+    for spec in specs:
         sides.add(spec["side"])
         assert spec["quantity"] > 0
         assert spec["quantity"] % cfg.lot_size == 0
@@ -41,81 +65,78 @@ def test_decide_returns_valid_specs():
     assert sides == {"BUY", "SELL"}
 
 
-def test_aggressive_orders_cross_spread():
-    cfg, engine, account = make_ctx(p_aggressive=1.0)
+def test_aggressive_quotes_cross_spread_passive_stay_behind():
+    cfg, engine, account = make_ctx(persona="institution")
     other = TradingAccount(Decimal("1000000"), 10000)
     engine.set_accounts({**engine.accounts, str(other.user_id): other})
     engine.submit_order("SELL", Decimal("7.21"), 100, str(other.user_id))
     engine.submit_order("BUY", Decimal("7.19"), 100, str(other.user_id))
-    model = TradingModel(cfg, random.Random(1))
-    best_ask = engine.best_ask_price()
-    best_bid = engine.best_bid_price()
-    checked = 0
-    for _ in range(300):
-        spec = model.decide(account, engine)
-        if spec is None:
-            continue
-        checked += 1
+    model = TradingModel(cfg)
+    specs = collect(model, account, engine, make_context(activity=2.0), n=1500)
+    assert any(s["aggressive"] for s in specs)
+    assert any(not s["aggressive"] for s in specs)
+    for spec in specs:
         if spec["side"] == "BUY":
-            assert spec["price"] >= best_ask      # 穿价单：至少打到卖一
+            if spec["aggressive"]:
+                assert spec["price"] >= Decimal("7.21")
+            else:
+                assert spec["price"] < Decimal("7.21")
         else:
-            assert spec["price"] <= best_bid      # 穿价单：至少打到买一
-    assert checked > 100
+            if spec["aggressive"]:
+                assert spec["price"] <= Decimal("7.19")
+            else:
+                assert spec["price"] > Decimal("7.19")
 
 
-def test_passive_orders_stay_behind_spread():
-    cfg, engine, account = make_ctx(p_aggressive=0.0)
-    other = TradingAccount(Decimal("1000000"), 10000)
-    engine.set_accounts({**engine.accounts, str(other.user_id): other})
-    engine.submit_order("SELL", Decimal("7.21"), 100, str(other.user_id))
-    engine.submit_order("BUY", Decimal("7.19"), 100, str(other.user_id))
-    model = TradingModel(cfg, random.Random(2))
-    best_ask, best_bid = engine.best_ask_price(), engine.best_bid_price()
-    checked = 0
-    for _ in range(300):
-        spec = model.decide(account, engine)
-        if spec is None:
-            continue
-        checked += 1
-        if spec["side"] == "BUY":
-            assert spec["price"] < best_ask
-        else:
-            assert spec["price"] > best_bid
-    assert checked > 50
+def test_trend_persona_follows_index():
+    cfg, engine, account = make_ctx(persona="retail_trend")
+    model = TradingModel(cfg)
+    up = collect(model, account, engine,
+                 make_context(index_day_change_pct=0.6, index_trend_pct=0.4), n=3000)
+    down = collect(model, account, engine,
+                   make_context(index_day_change_pct=-0.6, index_trend_pct=-0.4), n=3000)
+    up_buy = sum(1 for s in up if s["side"] == "BUY")
+    down_buy = sum(1 for s in down if s["side"] == "BUY")
+    assert up_buy > len(up) * 0.7
+    assert down_buy < len(down) * 0.3
 
 
-def test_anchor_reversion_biases_direction():
-    cfg, engine, account = make_ctx(price="7.60", open_price="7.20", cash="2000000", stocks=20000)
-    model = TradingModel(cfg, random.Random(3))
-    counts = {"BUY": 0, "SELL": 0}
-    for _ in range(4000):
-        spec = model.decide(account, engine)
-        if spec:
-            counts[spec["side"]] += 1
-    assert counts["SELL"] > counts["BUY"] * 1.5     # 明显高于开盘价 -> 卖盘更积极
-
-    cfg2, engine2, account2 = make_ctx(price="6.80", open_price="7.20", cash="2000000", stocks=20000)
-    model2 = TradingModel(cfg2, random.Random(4))
-    counts2 = {"BUY": 0, "SELL": 0}
-    for _ in range(4000):
-        spec = model2.decide(account2, engine2)
-        if spec:
-            counts2[spec["side"]] += 1
-    assert counts2["BUY"] > counts2["SELL"] * 1.5
+def test_contrarian_persona_fades_index():
+    cfg, engine, account = make_ctx(persona="retail_contrarian")
+    model = TradingModel(cfg)
+    up = collect(model, account, engine,
+                 make_context(index_day_change_pct=0.6, index_trend_pct=0.4), n=3000)
+    up_buy = sum(1 for s in up if s["side"] == "BUY")
+    assert up_buy < len(up) * 0.35
 
 
-def test_price_limit_clamps_orders():
-    cfg, engine, account = make_ctx(price="7.95", open_price="7.20",
-                                    cash="2000000", stocks=20000,
-                                    enforce_price_limit=True)
-    model = TradingModel(cfg, random.Random(5))
-    low = Decimal("7.20") * (Decimal("1") - cfg.price_limit_pct)
-    high = Decimal("7.20") * (Decimal("1") + cfg.price_limit_pct)
-    checked = 0
-    for _ in range(300):
-        spec = model.decide(account, engine)
-        if spec is None:
-            continue
-        checked += 1
-        assert low <= spec["price"] <= high
-    assert checked > 50
+def test_sentiment_biases_direction():
+    cfg, engine, account = make_ctx(persona="retail_trend")
+    model = TradingModel(cfg)
+    positive = collect(model, account, engine, make_context(sentiment=1.0), n=3000)
+    negative = collect(model, account, engine, make_context(sentiment=-1.0), n=3000)
+    pos_buy = sum(1 for s in positive if s["side"] == "BUY") / len(positive)
+    neg_buy = sum(1 for s in negative if s["side"] == "BUY") / len(negative)
+    assert pos_buy > 0.65 and neg_buy < 0.35
+
+
+def test_size_multiplier_differs_by_persona():
+    cfg, engine, account = make_ctx(persona="institution", cash="2000000", stocks=20000)
+    model = TradingModel(cfg)
+    inst = [s["quantity"] for s in
+            collect(model, account, engine, make_context(activity=2.0), n=1200)]
+    account.persona = "noise"
+    noise = [s["quantity"] for s in
+             collect(model, account, engine, make_context(activity=2.0), n=1200)]
+    assert sum(inst) / len(inst) > 1.5 * (sum(noise) / len(noise))
+
+
+def test_quote_for_order_respects_remaining_and_cash():
+    cfg, engine, account = make_ctx(persona="institution", cash="2000", stocks=0)
+    model = TradingModel(cfg)
+    spec = model.quote_for_order(account, engine, make_context(activity=2.0),
+                                 "BUY", remaining=10000)
+    if spec:  # 现金不足时允许返回 None
+        assert spec["quantity"] % cfg.lot_size == 0
+        assert spec["quantity"] <= 10000
+        assert spec["price"] * spec["quantity"] <= account.cash

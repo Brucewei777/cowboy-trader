@@ -101,6 +101,12 @@ class StockTraderUI(QMainWindow):
         #right_widget.setStyleSheet("background-color: #2E2E2E;") #背景色变成灰色
         right_layout = QVBoxLayout(right_widget)
 
+        # 顶部：大盘指数 / 市场情绪 / 消息
+        self.index_label = QLabel("大盘指数：--")
+        self.index_label.setStyleSheet(
+            "font-size: 12px; font-weight: bold; color: #B71C1C; padding: 2px 4px;")
+        right_layout.addWidget(self.index_label)
+
 
         # 上：五档盘口
         order_book_group = QGroupBox("五档盘口")
@@ -336,6 +342,19 @@ class StockTraderUI(QMainWindow):
         data.to_pickle(filename)
         print(f"数据已保存到 {filename}")
 
+    def _update_index_label(self):
+        """刷新顶部大盘指数 / 情绪 / 消息。"""
+        idx = self.market.index
+        news = self.market.news
+        text = (f"大盘 {idx.level:.2f}  {idx.day_change_pct:+.2f}%"
+                f"    情绪 {self.market.sentiment:+.2f}")
+        if news:
+            text += f"    [{news['text']}]"
+        self.index_label.setText(text)
+        color = "#C62828" if idx.day_change_pct >= 0 else "#2E7D32"
+        self.index_label.setStyleSheet(
+            f"font-size: 12px; font-weight: bold; color: {color}; padding: 2px 4px;")
+
     def _update_kline(self):
 
         new_date = self.recent_kline.index[-1]
@@ -384,6 +403,7 @@ class StockTraderUI(QMainWindow):
         engine = self.market.engine
         if run_market:
             self.market.run_market()
+        self._update_index_label()
         code = 'sh' + self.market.config.symbol
         self.stock_code = code
 

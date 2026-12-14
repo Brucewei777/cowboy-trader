@@ -72,6 +72,8 @@ class StockMatchingEngine:
 
         self.orders: Dict[str, Order] = {}
         self.next_order_id = 0
+        # 每个用户当前挂在簿上的委托 id（AI 撤单/追价、账户对账用）
+        self.user_orders: Dict[str, List[str]] = {}
 
         self.trades: List[Dict] = []
 
@@ -169,6 +171,7 @@ class StockMatchingEngine:
         trades = self._match(order)
         if order.remaining > 0:
             self._add_to_book(order)
+            self._register_user_order(order)
         else:
             self.orders.pop(order.order_id, None)
         self.trades.extend(trades)
@@ -183,6 +186,28 @@ class StockMatchingEngine:
         book = self._book_of(order.side)
         self._add_level(order.side, order.price)
         book.setdefault(order.price, deque()).append(order)
+
+    # ---------------------------- 用户挂单索引（AI 撤单/追价使用）
+    def _register_user_order(self, order: Order) -> None:
+        self.user_orders.setdefault(order.user_id, []).append(order.order_id)
+
+    def _unregister_user_order(self, user_id: str, order_id: str) -> None:
+        ids = self.user_orders.get(user_id)
+        if not ids:
+            return
+        try:
+            ids.remove(order_id)
+        except ValueError:
+            pass
+        if not ids:
+            self.user_orders.pop(user_id, None)
+
+    def open_orders_for(self, user_id: str) -> List[Order]:
+        """返回某个用户当前挂在订单簿上的委托（按挂单时间）。"""
+        ids = self.user_orders.get(user_id)
+        if not ids:
+            return []
+        return [self.orders[oid] for oid in ids if oid in self.orders]
 
     def _match(self, order: Order) -> List[Dict]:
         trades: List[Dict] = []
@@ -223,6 +248,7 @@ class StockMatchingEngine:
             if passive.remaining <= 0:
                 level.popleft()
                 self.orders.pop(passive.order_id, None)
+                self._unregister_user_order(passive.user_id, passive.order_id)
         return trades
 
     def _fill(self, aggressor: Order, passive: Order, qty: int, price: Decimal) -> Dict:
@@ -295,6 +321,7 @@ class StockMatchingEngine:
         account = self.accounts.get(order.user_id)
         if account is not None and order.remaining > 0:
             account.on_cancelled(order.side, order.price, order.remaining)
+        self._unregister_user_order(order.user_id, order.order_id)
         order.remaining = 0
         return True
 
