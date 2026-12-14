@@ -35,29 +35,74 @@ class PersonaSpec:
     cancel_p: float          # 每 tick 管理已有委托的概率
     chase_p: float           # 管理委托时选择「撤单追价」的概率（否则直接撤掉）
     max_orders: int          # 同时挂单数量上限
+    # ---- 散户行为特征 ----
+    attention_sens: float = 0.0    # 注意力/情绪放大程度：大盘/个股大波动、消息时更活跃
+    profit_take_pct: float = 5.0   # 浮盈超过该百分比后更容易卖出（处置效应）
+    disposition_sens: float = 0.0  # 处置效应强度：卖盈倾向
+    loss_hold_sens: float = 0.0    # 亏损时死扛（降低卖出倾向）
+    avg_down_sens: float = 0.0     # 亏损时加仓摊薄的倾向
+    panic_sens: float = 0.0        # 亏损 + 市场下跌时的恐慌卖出强度
+    panic_pct: float = 8.0         # 亏损超过该百分比才可能恐慌
+    lottery_sens: float = 0.0      # 彩票偏好：波动/大涨时更激进
 
 
 DEFAULT_PERSONAS = (
-    PersonaSpec("retail_trend", activity=0.20, index_sens=0.9, stock_sens=0.8,
-                sentiment_sens=0.7, reversion_sens=0.6, bias=0.05, size_mult=0.8,
-                aggressive=0.30, aggr_ticks=2, passive_ticks=2,
-                cancel_p=0.10, chase_p=0.35, max_orders=3),
-    PersonaSpec("retail_contrarian", activity=0.16, index_sens=-0.7, stock_sens=-0.4,
-                sentiment_sens=-0.5, reversion_sens=-1.0, bias=0.0, size_mult=0.8,
-                aggressive=0.25, aggr_ticks=1, passive_ticks=2,
-                cancel_p=0.12, chase_p=0.20, max_orders=3),
-    PersonaSpec("noise", activity=0.28, index_sens=0.0, stock_sens=0.0,
+    # 追涨杀跌：追近期强势、对消息和情绪敏感、赚一点就跑、亏了也跑（怕继续跌）
+    PersonaSpec("retail_momentum", activity=0.22, index_sens=0.5, stock_sens=1.1,
+                sentiment_sens=0.6, reversion_sens=0.6, bias=0.05, size_mult=0.8,
+                aggressive=0.40, aggr_ticks=2, passive_ticks=2,
+                cancel_p=0.08, chase_p=0.30, max_orders=3,
+                attention_sens=0.6, profit_take_pct=3.0, disposition_sens=1.2,
+                loss_hold_sens=0.3, avg_down_sens=0.0, panic_sens=0.4,
+                panic_pct=5.0, lottery_sens=0.3),
+    # 处置效应：赚一点就卖、亏了死扛（卖盈持亏），交易频率中等
+    PersonaSpec("retail_disposition", activity=0.18, index_sens=0.2, stock_sens=0.3,
+                sentiment_sens=0.3, reversion_sens=-0.2, bias=0.0, size_mult=0.8,
+                aggressive=0.30, aggr_ticks=1, passive_ticks=2,
+                cancel_p=0.10, chase_p=0.20, max_orders=3,
+                attention_sens=0.3, profit_take_pct=2.0, disposition_sens=2.0,
+                loss_hold_sens=1.5, avg_down_sens=0.2, panic_sens=0.3,
+                panic_pct=8.0, lottery_sens=0.1),
+    # 彩票型/赌博型：偏好高波动、追大涨、频繁小额、亏了也敢扛
+    PersonaSpec("retail_lottery", activity=0.20, index_sens=0.2, stock_sens=0.8,
+                sentiment_sens=0.5, reversion_sens=0.4, bias=0.10, size_mult=0.6,
+                aggressive=0.55, aggr_ticks=2, passive_ticks=2,
+                cancel_p=0.12, chase_p=0.35, max_orders=3,
+                attention_sens=0.8, profit_take_pct=8.0, disposition_sens=0.5,
+                loss_hold_sens=0.9, avg_down_sens=0.3, panic_sens=0.8,
+                panic_pct=10.0, lottery_sens=1.0),
+    # 羊群/消息型：跟着大盘和情绪走，牛市追买、跌时恐慌卖
+    PersonaSpec("retail_herd", activity=0.18, index_sens=0.8, stock_sens=0.4,
+                sentiment_sens=0.8, reversion_sens=0.2, bias=0.0, size_mult=0.8,
+                aggressive=0.35, aggr_ticks=2, passive_ticks=2,
+                cancel_p=0.08, chase_p=0.25, max_orders=3,
+                attention_sens=0.6, profit_take_pct=3.0, disposition_sens=0.8,
+                loss_hold_sens=0.2, avg_down_sens=0.0, panic_sens=1.2,
+                panic_pct=4.0, lottery_sens=0.2),
+    # 抄底型：越跌越买、摊薄成本，反弹到成本附近就卖（也是处置效应）
+    PersonaSpec("retail_bottom", activity=0.10, index_sens=-0.3, stock_sens=-0.7,
+                sentiment_sens=-0.3, reversion_sens=-1.2, bias=0.05, size_mult=1.0,
+                aggressive=0.22, aggr_ticks=1, passive_ticks=3,
+                cancel_p=0.06, chase_p=0.10, max_orders=4,
+                attention_sens=0.2, profit_take_pct=5.0, disposition_sens=1.0,
+                loss_hold_sens=0.8, avg_down_sens=1.5, panic_sens=0.2,
+                panic_pct=12.0, lottery_sens=0.2),
+    # 纯噪声：不看任何信号
+    PersonaSpec("noise", activity=0.20, index_sens=0.0, stock_sens=0.0,
                 sentiment_sens=0.0, reversion_sens=0.0, bias=0.0, size_mult=0.5,
                 aggressive=0.35, aggr_ticks=1, passive_ticks=2,
-                cancel_p=0.06, chase_p=0.02, max_orders=2),
-    PersonaSpec("value", activity=0.05, index_sens=-0.2, stock_sens=-0.3,
-                sentiment_sens=-0.4, reversion_sens=-1.3, bias=0.05, size_mult=1.2,
-                aggressive=0.22, aggr_ticks=1, passive_ticks=3,
-                cancel_p=0.05, chase_p=0.05, max_orders=4),
-    PersonaSpec("institution", activity=0.06, index_sens=0.8, stock_sens=0.5,
-                sentiment_sens=0.6, reversion_sens=0.3, bias=0.0, size_mult=1.2,
-                aggressive=0.40, aggr_ticks=2, passive_ticks=2,
-                cancel_p=0.18, chase_p=0.45, max_orders=6),
+                cancel_p=0.04, chase_p=0.02, max_orders=2,
+                attention_sens=0.1, profit_take_pct=5.0, disposition_sens=0.3,
+                loss_hold_sens=0.3, avg_down_sens=0.1, panic_sens=0.3,
+                panic_pct=10.0, lottery_sens=0.3),
+    # 机构：低频、大单、相对理性（也会追动量，但不受处置效应/彩票偏好支配）
+    PersonaSpec("institution", activity=0.05, index_sens=0.6, stock_sens=0.5,
+                sentiment_sens=0.4, reversion_sens=0.2, bias=0.0, size_mult=2.0,
+                aggressive=0.45, aggr_ticks=2, passive_ticks=2,
+                cancel_p=0.18, chase_p=0.45, max_orders=6,
+                attention_sens=0.1, profit_take_pct=15.0, disposition_sens=0.3,
+                loss_hold_sens=0.5, avg_down_sens=0.2, panic_sens=0.2,
+                panic_pct=8.0, lottery_sens=0.0),
 )
 
 
@@ -89,11 +134,17 @@ class MarketConfig:
     cash_lognormal_mu: float = 9.0
     cash_lognormal_sigma: float = 1.6
     cash_min: int = 1_000
-    # 画像分配：按总资产从高到低，前 5% 为机构、接下来 15% 为价值型，其余在散户/噪声里按权重抽
+    # 画像分配：按总资产从高到低，前 5% 为机构；其余按散户行为画像权重抽
+    # （权重参考：追涨杀跌/处置效应/彩票偏好/羊群消息/抄底摊薄/噪声）
     institution_fraction: float = 0.05
-    value_fraction: float = 0.15
     retail_mix: Tuple[Tuple[str, float], ...] = (
-        ("retail_trend", 0.35), ("retail_contrarian", 0.25), ("noise", 0.40))
+        ("retail_momentum", 0.30),
+        ("retail_disposition", 0.22),
+        ("retail_lottery", 0.13),
+        ("retail_herd", 0.16),
+        ("retail_bottom", 0.10),
+        ("noise", 0.09),
+    )
     # 财富分层（用于判富/风险偏好，以及给不同画像做参考）
     tier_thresholds: Tuple[Decimal, ...] = (
         D("5000000"), D("1000000"), D("200000"),
@@ -109,7 +160,7 @@ class MarketConfig:
     open_price: Decimal = field(default_factory=lambda: D("7.05"))
     price_tick: Decimal = field(default_factory=lambda: D("0.01"))
     price_limit_pct: Decimal = field(default_factory=lambda: D("0.10"))
-    enforce_price_limit: bool = False
+    enforce_price_limit: bool = True    # A 股 ±10% 涨跌停（防止订单流把价格打到 0）
     commission_rate: Decimal = field(default_factory=lambda: D("0"))
     stamp_duty_rate: Decimal = field(default_factory=lambda: D("0"))
 
@@ -119,8 +170,8 @@ class MarketConfig:
     day_real_seconds: float = 120.0
 
     # ---------- AI 订单流 ----------
-    accounts_per_tick: int = 2000
-    size_pct_base: float = 0.010         # 单笔仓位 = base × 风险档 × 画像倍数
+    accounts_per_tick: int = 1500
+    size_pct_base: float = 0.008         # 单笔仓位 = base × 风险档 × 画像倍数
     size_pct_max: float = 0.06
     risk_weights: Tuple[float, ...] = (0.01, 0.05, 0.12, 0.35, 0.47)
 
@@ -130,15 +181,15 @@ class MarketConfig:
     activity_tau: float = 0.12           # 曲线衰减时间常数（占全天比例）
 
     # 所有画像共有的「价格偏离开盘价」回归强度（负=均值回归，抑制单边）
-    common_reversion_sens: float = -1.0
+    common_reversion_sens: float = -2.0
 
     # 单笔委托不超过对手盘可见深度（前 5 档）的这个比例，避免一笔单扫穿整个盘口
     max_order_depth_ratio: float = 0.5
 
     # 开盘前的隔夜挂单（给订单簿一个初始深度，避免开盘第一笔单把价格打飞）
     seed_levels: int = 5               # 上下各挂几档
-    seed_lots_per_level: int = 40      # 每档总手数
-    seed_accounts_per_level: int = 20  # 每档由几个账户分摊
+    seed_lots_per_level: int = 60      # 每档总手数
+    seed_accounts_per_level: int = 30  # 每档由几个账户分摊
 
     # 未成交委托总量上限：超过后每 tick 撤掉最老的一批，避免挂单无限堆积
     max_open_orders: int = 15000

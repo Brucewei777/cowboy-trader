@@ -42,6 +42,8 @@ class MarketContext:
     stock_trend_pct: float = 0.0           # 个股最近 N tick 涨跌幅(%)
     sentiment: float = 0.0                 # 市场情绪 -1~1
     news_text: str = ""                    # 当前生效的消息（"利好"/"利空"/空）
+    attention: float = 0.0                 # 市场关注度 0~1（大盘/个股大波动、消息）
+    volatility: float = 0.0                # 个股日内波动（振幅/2%，0~1）
 
 
 class TradingModel:
@@ -194,16 +196,37 @@ class TradingModel:
     def decide(self, account, engine, ctx: Optional[MarketContext] = None) -> Optional[dict]:
         persona = self._persona(account)
         ctx = ctx or MarketContext(activity=1.0)
-        act_prob = clip(persona.activity * ctx.activity, 0.0, 1.0)
+        # 散户行为：市场越受关注（大盘/个股大波动、有消息），交易越活跃
+        attention = clip(ctx.attention, 0.0, 1.0)
+        act_prob = clip(persona.activity * ctx.activity
+                        * (1.0 + 0.5 * persona.attention_sens * attention), 0.0, 1.0)
         if self.rng.random() > act_prob:
             return None
 
         signals = self._signals(account, engine, ctx)
         score = self._score(persona, signals)
+
+        # ---- 散户行为修正：处置效应 / 亏损死扛 / 越跌越买 / 恐慌 / 彩票偏好 ----
+        pnl_pct = account.unrealized_pnl_pct(engine.current_price)
+        if pnl_pct > 0 and persona.profit_take_pct > 0:
+            excess = clip((pnl_pct - persona.profit_take_pct)
+                          / max(persona.profit_take_pct, 1.0), 0.0, 2.0)
+            score -= persona.disposition_sens * excess      # 浮盈越多越想卖
+        elif pnl_pct < 0:
+            loss = -pnl_pct
+            score += persona.loss_hold_sens * clip(loss / 10.0, 0.0, 1.0)   # 死扛不卖
+            score += persona.avg_down_sens * clip(loss / 10.0, 0.0, 1.0)    # 越跌越买摊薄
+            market_down = (ctx.index_day_change_pct < -0.05
+                           or ctx.stock_day_change_pct < -0.5)
+            if loss > persona.panic_pct and market_down:
+                score -= persona.panic_sens                 # 亏损 + 市场下跌 -> 恐慌卖
+
         p_buy = 0.5 + 0.5 * math.tanh(1.5 * score)
         side = "BUY" if self.rng.random() < p_buy else "SELL"
 
+        volatility = clip(ctx.volatility, 0.0, 1.0)
         p_aggr = clip(persona.aggressive
+                      + persona.lottery_sens * volatility * 0.3
                       + 0.15 * abs(signals["stock"])
                       + 0.10 * abs(signals["sentiment"])
                       + 0.10 * abs(signals["index"]), 0.05, 0.95)

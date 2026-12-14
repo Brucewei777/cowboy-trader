@@ -122,3 +122,38 @@ def test_random_walk_accounting_invariants():
     assert stock1 == stock0
     # 且全市场货币/股票只在账户间转移，不可能变多
     assert sum(a.get_portfolio_value(Decimal("7.20")) for a in accounts) >= 0
+
+
+def test_cost_basis_and_unrealized_pnl():
+    acc = TradingAccount(Decimal("100000"), 1000)
+    assert acc.average_cost == 0
+    acc.set_initial_cost(Decimal("7.00"))
+    assert acc.cost_basis == Decimal("7000")
+    assert acc.average_cost == Decimal("7.00")
+    assert abs(acc.unrealized_pnl_pct(Decimal("7.70")) - 10.0) < 1e-9
+    assert abs(acc.unrealized_pnl_pct(Decimal("6.30")) + 10.0) < 1e-9
+
+
+def test_sell_realizes_pnl_and_reduces_cost_basis():
+    engine, buyer, seller, _cfg = make_pair()
+    seller.set_initial_cost(Decimal("7.00"))     # 10000 股，成本 7 元
+    assert seller.cost_basis == Decimal("70000")
+    engine.submit_order("SELL", Decimal("7.70"), 100, str(seller.user_id))
+    engine.submit_order("BUY", Decimal("7.70"), 100, str(buyer.user_id))
+    assert seller.realized_pnl == Decimal("70")          # 100 股 × 0.70
+    assert seller.realized_pnl_day == Decimal("70")
+    assert seller.cost_basis == Decimal("69300")         # 70000 - 100×7
+    assert seller.total_stocks == 9900
+    # 日结后当日已实现盈亏清零
+    seller.settle_day()
+    assert seller.realized_pnl_day == 0
+    assert seller.realized_pnl == Decimal("70")
+
+
+def test_buy_adds_to_cost_basis():
+    engine, buyer, seller, _cfg = make_pair()
+    engine.submit_order("SELL", Decimal("7.10"), 100, str(seller.user_id))
+    engine.submit_order("BUY", Decimal("7.10"), 100, str(buyer.user_id))
+    assert buyer.cost_basis == Decimal("710")
+    assert buyer.average_cost == Decimal("7.10")
+

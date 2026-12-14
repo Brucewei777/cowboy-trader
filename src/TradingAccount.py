@@ -29,7 +29,7 @@ class TradingAccount:
     __slots__ = (
         "user_id", "cash", "freeze_cash", "tradable_stocks", "untradable_stocks",
         "freeze_stock", "risk_preference", "history", "initial_capital", "record_history",
-        "persona",
+        "persona", "cost_basis", "realized_pnl", "realized_pnl_day",
     )
 
     def __init__(self, initial_cash=Decimal("100000"), initial_stocks: int = 0,
@@ -45,6 +45,10 @@ class TradingAccount:
         self.record_history = False
         self.initial_capital = self.cash  # 初始资金；持仓成本不便单独追踪，先记录现金
         self.persona = "noise"            # AI 行为画像（Market 生成时分配）
+        # 持仓成本（用于处置效应/浮盈浮亏行为）：成本总额，卖出时按均价结转
+        self.cost_basis = Decimal("0")
+        self.realized_pnl = Decimal("0")
+        self.realized_pnl_day = Decimal("0")
 
     # ------------------------------------------------------------------ 统计
     @property
@@ -99,7 +103,7 @@ class TradingAccount:
         """成交（买方、卖方都走这里）。
 
         买单：按限价释放冻结，成交价与限价的差额退回现金，股票计入「当日不可卖」。
-        卖单：释放冻结股票，现金按成交价入账。
+        卖单：释放冻结股票，现金按成交价入账，并按均价结转持仓成本、记录已实现盈亏。
         """
         qty = int(qty)
         fill_price = D(fill_price)
@@ -111,9 +115,17 @@ class TradingAccount:
             self.freeze_cash -= reserved
             self.cash += reserved - fill_price * qty
             self.untradable_stocks += qty
+            self.cost_basis += fill_price * qty
         elif side == "SELL":
+            total_before = self.total_stocks
+            avg_cost = (self.cost_basis / total_before) if total_before > 0 else Decimal("0")
+            cost_out = avg_cost * qty
             self.freeze_stock -= qty
             self.cash += fill_price * qty
+            self.cost_basis = max(Decimal("0"), self.cost_basis - cost_out)
+            realized = fill_price * qty - cost_out
+            self.realized_pnl += realized
+            self.realized_pnl_day += realized
 
     def on_cancelled(self, side: str, price, qty: int) -> None:
         """撤单：释放冻结资金或股票。"""
@@ -133,6 +145,25 @@ class TradingAccount:
         """日结：撤单完成后调用；当日买入的股票转为次日可卖。"""
         self.tradable_stocks += self.untradable_stocks
         self.untradable_stocks = 0
+        self.realized_pnl_day = Decimal("0")
+
+    # ---- 持仓成本 / 浮盈浮亏（散户行为决策用） ----
+    @property
+    def average_cost(self) -> Decimal:
+        total = self.total_stocks
+        return self.cost_basis / total if total > 0 else Decimal("0")
+
+    def unrealized_pnl_pct(self, current_price) -> float:
+        """当前持仓相对均价的浮动盈亏百分比（无持仓或成本为 0 返回 0）。"""
+        price = D(current_price)
+        avg = self.average_cost
+        if avg <= 0:
+            return 0.0
+        return float((price - avg) / avg * 100)
+
+    def set_initial_cost(self, price) -> None:
+        """给初始持仓补上成本价（用于让新账户有浮盈浮亏可比）。"""
+        self.cost_basis = D(price) * self.total_stocks
 
     # 旧接口兼容：旧版 Market.close_market 里叫 settle_accounts
     def settle_accounts(self) -> None:

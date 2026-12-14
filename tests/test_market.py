@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """市场测试：账户/画像分布、大盘指数、日推进守恒、订单生命周期、存档。"""
 from decimal import Decimal
 
@@ -45,10 +45,11 @@ def test_account_generation_invariants():
     personas = {}
     for account in ai_accounts:
         personas[account.persona] = personas.get(account.persona, 0) + 1
-    # 机构/价值型按财富分配，数量符合配置比例（允许 ±1 取整）
+    # 机构按财富分配，数量符合配置比例（允许 ±1 取整）
     assert abs(personas.get("institution", 0) - round(cfg.ai_accounts * cfg.institution_fraction)) <= 1
-    assert abs(personas.get("value", 0) - round(cfg.ai_accounts * cfg.value_fraction)) <= 1
-    assert set(personas) == set(cfg.personas)
+    retail_names = {name for name, _w in cfg.retail_mix}
+    assert set(personas) == retail_names | {"institution"}
+    assert sum(personas.values()) == cfg.ai_accounts
 
 
 def test_index_moves_every_tick_within_bounds():

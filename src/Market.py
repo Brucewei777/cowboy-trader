@@ -117,6 +117,7 @@ class ShareMarket:
         self.accounts = {}
         self.master_account = TradingAccount(cfg.master_cash, cfg.master_stocks, risk_preference=3)
         self.master_account.record_history = True
+        self.master_account.set_initial_cost(cfg.open_price)
         self.date_array = UtilTools.generate_trading_dates(cfg.days, cfg.start_date)
         self.generate_account(cfg.ai_accounts)
         self.ai_accounts_keys = list(self.accounts.keys())
@@ -175,22 +176,20 @@ class ShareMarket:
         for i in range(n):
             raw_cash = max(cfg.cash_min, int(round(float(cash[i]))))
             acct = TradingAccount(Decimal(raw_cash), int(lots[i]) * lot)
+            acct.set_initial_cost(price)      # 初始持仓补成本价（浮盈浮亏从 0 开始）
             self.accounts[str(acct.user_id)] = acct
             created.append(acct)
 
-        # 按总资产分配画像：头部为机构、其次价值型，其余零售/噪声
+        # 画像分配：财富头部为机构；其余按散户行为画像权重抽
         values = np.array([float(a.get_portfolio_value(price)) for a in created])
         order = np.argsort(-values)
         n_inst = max(1, int(round(n * cfg.institution_fraction)))
-        n_value = max(1, int(round(n * cfg.value_fraction)))
+        names = [p for p, _w in cfg.retail_mix]
+        probs = [w for _p, w in cfg.retail_mix]
         for rank, idx in enumerate(order):
             if rank < n_inst:
                 created[idx].persona = "institution"
-            elif rank < n_inst + n_value:
-                created[idx].persona = "value"
             else:
-                names = [p for p, _w in cfg.retail_mix]
-                probs = [w for _p, w in cfg.retail_mix]
                 created[idx].persona = self.rng.choices(names, probs, k=1)[0]
             created[idx].cal_risk_prefer(price)
 
@@ -319,6 +318,13 @@ class ShareMarket:
             if start:
                 stock_trend = (float(price) - start) / start * 100
         progress = self._progress()
+        amplitude = 0.0
+        if open_price:
+            amplitude = float((engine.high_price - engine.low_price) / open_price * 100)
+        volatility = clip(amplitude / 2.0, 0.0, 1.0)
+        attention = clip(abs(self.index.day_change_pct) / 0.2
+                         + abs(stock_day) / 2.0
+                         + (0.5 if self.news else 0.0), 0.0, 1.0)
         return MarketContext(
             progress=progress,
             activity=self.trading_model.activity_at(progress),
@@ -330,6 +336,8 @@ class ShareMarket:
             stock_trend_pct=stock_trend,
             sentiment=self.sentiment,
             news_text=self.news["text"] if self.news else "",
+            attention=attention,
+            volatility=volatility,
         )
 
     def close_market(self) -> None:
