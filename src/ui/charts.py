@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import math
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import List, Optional, Sequence, Tuple
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -159,46 +159,97 @@ class IntradayChart(ChartBase):
         self._index_series: List[Tuple[datetime, float]] = []
         self._open_price = 0.0
         self._title = "分时"
+        self._session_start: Optional[datetime] = None
+        self._session_end: Optional[datetime] = None
 
-    def set_data(self, series, index_series, open_price: float, title: str = "") -> None:
+    def set_data(self, series, index_series, open_price: float, title: str = "",
+                 session_start: Optional[datetime] = None,
+                 session_end: Optional[datetime] = None) -> None:
         self._series = list(series)
         self._index_series = list(index_series)
         self._open_price = float(open_price or 0.0)
+        self._session_start = session_start
+        self._session_end = session_end
         if title:
             self._title = title
+        if session_start is not None and session_end is not None:
+            self._subtitle = (f"{session_start:%H:%M}–{session_end:%H:%M} 收市")
+        else:
+            self._subtitle = ""
         self.update()
 
     def paintEvent(self, event):
         painter = self._painter()
         self._draw_header(painter)
         plot = self._plot
-        if len(self._series) < 2:
-            _text(painter, plot.center().x(), plot.center().y(),
-                  "等待开盘数据…", theme.TEXT_MUTED, 10, align="center")
-            return
 
-        prices = [p for _t, p in self._series] + ([self._open_price] if self._open_price else [])
-        low, high = min(prices), max(prices)
-        pad = (high - low) * 0.12 or max(0.01, high * 0.002)
-        low, high = low - pad, high + pad
-        ticks = _nice_ticks(low, high, 5)
-
-        times = [t for t, _p in self._series]
-        t0, t1 = times[0], times[-1]
+        # 固定交易时段：一开始就画出完整的 x 轴（09:30 ~ 收盘），而不是随数据伸缩
+        t0 = self._session_start
+        t1 = self._session_end
+        if t0 is None or t1 is None:
+            if self._series:
+                t0, t1 = self._series[0][0], self._series[-1][0]
+            else:
+                today = datetime.today()
+                t0 = datetime(today.year, today.month, today.day, 9, 30)
+                t1 = t0 + timedelta(minutes=60)
         total = max((t1 - t0).total_seconds(), 1.0)
 
         def x_of(t):
-            return plot.left() + (t - t0).total_seconds() / total * plot.width()
+            frac = min(max((t - t0).total_seconds() / total, 0.0), 1.0)
+            return plot.left() + frac * plot.width()
+
+        if len(self._series) >= 2:
+            prices = [p for _t, p in self._series] + ([self._open_price] if self._open_price else [])
+            low, high = min(prices), max(prices)
+            pad = (high - low) * 0.12 or max(0.01, high * 0.002)
+            low, high = low - pad, high + pad
+        else:
+            base = self._open_price or 1.0
+            low, high = base * 0.985, base * 1.015
+        if high <= low:
+            high = low + 0.01
+        ticks = _nice_ticks(low, high, 5)
 
         def y_of(p):
             return plot.bottom() - (p - low) / (high - low) * plot.height()
 
-        x_labels = []
-        for i in range(0, 6):
-            frac = i / 5
+        # 横向网格 + 左侧价格刻度
+        painter.setPen(_pen(theme.GRID, 1))
+        for value in ticks:
+            y = y_of(value)
+            painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y))
+            _text(painter, plot.left() - 6, y + 3.5, f"{value:.2f}",
+                  theme.TEXT_MUTED, 9, align="right")
+
+        # 时间轴：固定 5 个刻度（15 分钟一格），最后一个明确标注「收市」
+        for i in range(5):
+            frac = i / 4
+            x = plot.left() + frac * plot.width()
+            if 0 < i < 4:
+                painter.setPen(_pen(theme.GRID, 1, dashed=True, alpha=150))
+                painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()))
             t = t0 + (t1 - t0) * frac
-            x_labels.append((frac, t.strftime("%H:%M")))
-        self._draw_grid(painter, ticks, low, high, x_labels=x_labels)
+            if i == 0:
+                label, align, px = t.strftime("%H:%M"), "left", x
+            elif i == 4:
+                label, align, px = f"{t:%H:%M} 收市", "right", plot.right()
+            else:
+                label, align, px = t.strftime("%H:%M"), "center", x
+            _text(painter, px, plot.bottom() + 15, label, theme.TEXT_MUTED, 9, align=align)
+
+        if len(self._series) < 2:
+            _text(painter, plot.center().x(), plot.center().y(),
+                  "等待开盘…", theme.TEXT_MUTED, 10, align="center")
+            return
+
+        # 已收盘/未交易时段用一层淡色遮罩 + 竖虚线标出「当前时点」
+        x_now = x_of(self._series[-1][0])
+        if x_now < plot.right() - 1:
+            painter.fillRect(QRectF(x_now, plot.top(), plot.right() - x_now, plot.height()),
+                             theme.qcolor(theme.PANEL_ALT, 90))
+            painter.setPen(_pen(theme.TEXT_MUTED, 1, dashed=True, alpha=120))
+            painter.drawLine(QPointF(x_now, plot.top()), QPointF(x_now, plot.bottom()))
 
         # 面积 + 个股线
         path = QPainterPath()
@@ -234,7 +285,7 @@ class IntradayChart(ChartBase):
             painter.setPen(_pen(theme.GOLD, 1.1, dashed=True, alpha=210))
             painter.drawPath(ipath)
 
-        # 昨收/开盘参考线
+        # 开盘参考线
         if self._open_price > 0:
             y_open = y_of(self._open_price)
             painter.setPen(_pen(theme.TEXT_MUTED, 1, dashed=True, alpha=150))
@@ -262,9 +313,9 @@ class IntradayChart(ChartBase):
             painter.setPen(Qt.NoPen)
             painter.drawEllipse(QPointF(x_of(t), y_of(price)), 2.2, 2.2)
 
-        # 图例
-        _text(painter, plot.right(), 18, "个股", theme.ACCENT, 9, align="right")
-        _text(painter, plot.right() - 34, 18, "大盘(归一)", theme.GOLD, 9, align="right")
+        # 图例（放在绘图区内右上角，避免和标题/时段文字重叠）
+        _text(painter, plot.right(), plot.top() + 12, "个股", theme.ACCENT, 9, align="right")
+        _text(painter, plot.right() - 34, plot.top() + 12, "大盘(归一)", theme.GOLD, 9, align="right")
 
         def label_at(x, y):
             frac = (x - plot.left()) / max(plot.width(), 1)

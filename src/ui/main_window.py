@@ -370,9 +370,19 @@ class StockTraderUI(QMainWindow):
         series = [(point["day"], float(point["close"])) for point in engine.price_path]
         index_series = [(point["day"], float(point["close"]))
                         for point in self.market.index.path if point["day"] is not None]
+        # 固定交易时段：9:30 开始、按配置的 trade_minutes 收盘；一开始就把收盘时间画在轴上
+        if engine.sim_start is not None:
+            session_start = engine.sim_start
+            session_end = engine.sim_end
+        else:
+            today = datetime.today()
+            session_start = datetime(today.year, today.month, today.day, 9, 30)
+            session_end = session_start + timedelta(minutes=engine.trade_minutes)
         self.intraday_chart.set_data(series, index_series,
                                      float(engine.open_price),
-                                     f"分时 · {self.config.symbol}")
+                                     f"分时 · {self.config.symbol}",
+                                     session_start=session_start,
+                                     session_end=session_end)
         if self.recent_kline is not None and len(self.recent_kline):
             self.kline_chart.set_data(self.recent_kline,
                                       f"日K · {self.config.symbol}")

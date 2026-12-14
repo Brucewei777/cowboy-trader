@@ -3,12 +3,12 @@
 单机模拟交易游戏：玩家在一个由 5 万个 AI 账户构成的限价订单簿市场里交易单只股票（600778），
 用 PySide6 展示分时图、K 线、五档盘口和资产。
 
-> 状态：**V3.4：每日涨跌停（按昨收 ±10% 强制）+ AI 报价自适应参考价（跟随最新价位）**。
+> 状态：**V3.5：分时图固定显示完整交易时段（09:30–10:30，收盘时间标注在轴上）**。
 > - 升级前分析：[docs/PROJECT_ANALYSIS.md](docs/PROJECT_ANALYSIS.md)
 > - 升级计划与进度：[docs/UPGRADE_PLAN.md](docs/UPGRADE_PLAN.md)
 > - AI 行为设计：[docs/AI_BEHAVIOR.md](docs/AI_BEHAVIOR.md)
 > - UI 设计说明：[docs/UI.md](docs/UI.md)
-> - 最新界面截图：[docs/ui_v6.png](docs/ui_v6.png)
+> - 最新界面截图：[docs/ui_v7.png](docs/ui_v7.png)
 > - V1 原代码归档：[legacy/v1](legacy/v1)
 
 ## 快速开始
@@ -92,7 +92,8 @@ legacy/             V1 原代码归档；src 中原型文件说明
 - **专业交易终端 UI**：顶部菜单（文件/交易/帮助，委托与成交为独立窗口）、深色主题、自绘分时/K线
   （QPainter，单次刷新 3~6ms，旧版 254ms）、五档深度条、资产/盈亏、下单面板（步进/快捷手数/买一现价卖一）、
   持仓、开始暂停/保存读取、快捷键（Space/F1/F2/Ctrl+S/Ctrl+O）。
-  交易价格输入**不随行情 tick 跳动**。详见 [docs/UI.md](docs/UI.md)。
+  交易价格输入**不随行情 tick 跳动**。分时图**一开始就显示完整交易时段（09:30–10:30）与收盘时间**，
+  未交易的未来时段用淡色遮罩区分。详见 [docs/UI.md](docs/UI.md)。
 
 ## 环境说明
 
