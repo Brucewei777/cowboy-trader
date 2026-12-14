@@ -1,6 +1,6 @@
 # UI 设计说明（V3.3 专业终端）
 
-> 截图：[ui_v7.png](ui_v7.png)
+> 截图：[ui_v8.png](ui_v8.png)
 > 启动：`cd src && ..\.venv\Scripts\python.exe MainUI.py`
 
 ## 1. 目标与结果

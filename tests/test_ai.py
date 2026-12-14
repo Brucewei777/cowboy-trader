@@ -17,6 +17,7 @@ def make_ctx(price="7.20", open_price="7.20", cash="1000000", stocks=10000,
     engine.close_price = Decimal(open_price)
     engine.prev_close = Decimal(open_price)
     engine.reference_price = float(open_price)
+    engine.vwap = float(open_price)
     engine.current_price = Decimal(price)
     account = TradingAccount(Decimal(cash), stocks, risk_preference=risk)
     account.persona = persona
@@ -194,3 +195,25 @@ def test_quote_for_order_respects_remaining_and_cash():
         assert spec["quantity"] % cfg.lot_size == 0
         assert spec["quantity"] <= 10000
         assert spec["price"] * spec["quantity"] <= account.cash
+
+
+def test_no_global_price_anchor():
+    """纯订单流：没有任何画像之外的价格回归项（噪声画像不受参考价/均价偏离影响）。"""
+    cfg, engine, account = make_ctx(persona="noise")
+    model = TradingModel(cfg)
+    signals = {"index": 0.0, "stock": 0.0, "sentiment": 0.0,
+               "reversion": 1.0, "vwap": 1.0}
+    assert model._score(cfg.personas["noise"], signals) == 0.0
+
+
+def test_day_trader_trades_around_vwap():
+    """日内短线客：价格高于 VWAP 卖、低于 VWAP 买。"""
+    cfg, engine, account = make_ctx(price="7.26", persona="day_trader")
+    account.cost_basis = Decimal("7.20") * account.total_stocks
+    model = TradingModel(cfg)
+    engine.vwap = 7.20
+    above = collect(model, account, engine, make_context(), n=2000)
+    engine.current_price = Decimal("7.14")
+    below = collect(model, account, engine, make_context(), n=2000)
+    assert sell_ratio(above) > 0.6
+    assert (1 - sell_ratio(below)) > 0.6

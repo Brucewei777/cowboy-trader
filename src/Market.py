@@ -187,18 +187,22 @@ class ShareMarket:
             self.accounts[str(acct.user_id)] = acct
             created.append(acct)
 
-        # 画像分配：财富头部为机构；其余按散户行为画像权重抽
+        # 先定风险偏好（1~5），再按风险类型分配交易逻辑；财富头部为机构
+        for acct in created:
+            acct.cal_risk_prefer(price)
         values = np.array([float(a.get_portfolio_value(price)) for a in created])
         order = np.argsort(-values)
         n_inst = max(1, int(round(n * cfg.institution_fraction)))
-        names = [p for p, _w in cfg.retail_mix]
-        probs = [w for _p, w in cfg.retail_mix]
         for rank, idx in enumerate(order):
+            acct = created[idx]
             if rank < n_inst:
-                created[idx].persona = "institution"
+                acct.persona = "institution"
             else:
-                created[idx].persona = self.rng.choices(names, probs, k=1)[0]
-            created[idx].cal_risk_prefer(price)
+                mix = cfg.risk_persona_mix.get(acct.risk_preference,
+                                               cfg.risk_persona_mix[3])
+                names = [p for p, _w in mix]
+                probs = [w for _p, w in mix]
+                acct.persona = self.rng.choices(names, probs, k=1)[0]
 
     # ------------------------------------------------------------------ 行情推进
     def run_market(self) -> None:

@@ -47,9 +47,15 @@ def test_account_generation_invariants():
         personas[account.persona] = personas.get(account.persona, 0) + 1
     # 机构按财富分配，数量符合配置比例（允许 ±1 取整）
     assert abs(personas.get("institution", 0) - round(cfg.ai_accounts * cfg.institution_fraction)) <= 1
-    retail_names = {name for name, _w in cfg.retail_mix}
-    assert set(personas) == retail_names | {"institution"}
+    risk_names = {name for mix in cfg.risk_persona_mix.values() for name, _w in mix}
+    assert set(personas) <= risk_names | {"institution"}
     assert sum(personas.values()) == cfg.ai_accounts
+    # 风险分类决定交易逻辑：低风险不做追涨/彩票/日内短线，高风险不做价值型
+    for account in ai_accounts:
+        if account.persona == "institution":
+            continue
+        mix_names = {name for name, _w in cfg.risk_persona_mix.get(account.risk_preference, ())}
+        assert account.persona in mix_names
 
 
 def test_index_moves_every_tick_within_bounds():

@@ -94,6 +94,7 @@ class StockMatchingEngine:
         # 自适应参考价（EMA）：AI 的「锚」不再固定于开盘价，而是跟随最新成交价
         self.reference_price: float = float(self.prev_close)
         self.reference_alpha: float = self.config.reference_ema_alpha
+        self.vwap: float = float(self.open_price)   # 当日成交量加权均价（VWAP）
         self.last_reject_reason: str = ""
 
         self.time_span: float = self.config.day_real_seconds / 60.0  # 供旧 UI 判断「一天结束」
@@ -120,6 +121,7 @@ class StockMatchingEngine:
         self.low_price = self.open_price
         self.vol = 0
         self.price_vol = Decimal("0")
+        self.vwap = float(self.open_price)
         self.price_path = [{"day": self.sim_start, "close": float(self.current_price)}]
         self._refresh_kline()
 
@@ -298,6 +300,7 @@ class StockMatchingEngine:
             self.low_price = price
         self.vol += qty
         self.price_vol += price * qty
+        self.vwap = float(self.price_vol / self.vol) if self.vol else float(self.open_price)
         if self.reference_alpha > 0:
             self.reference_price += self.reference_alpha * (float(price) - self.reference_price)
         self._refresh_kline()
