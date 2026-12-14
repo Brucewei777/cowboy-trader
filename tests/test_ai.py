@@ -223,6 +223,55 @@ def test_day_trader_trades_around_vwap():
     assert (1 - sell_ratio(below)) > 0.6
 
 
+def test_every_persona_sells_more_when_profit_is_higher():
+    """每个 AI 都评估自己的盈利：浮盈越高，卖出意愿越强。"""
+    price = Decimal("7.20")
+    cost_low = price / Decimal("1.01")       # 浮盈 1%
+    cost_high = price / Decimal("1.05")      # 浮盈 5%
+    cfg = MarketConfig(seed=42)
+    for name in cfg.personas:
+        cfg, engine, account = make_ctx(persona=name, price=str(price))
+        model = TradingModel(cfg)
+        account.cost_basis = cost_low * account.total_stocks
+        low_profit = collect(model, account, engine, make_context(), n=2500)
+        account.cost_basis = cost_high * account.total_stocks
+        high_profit = collect(model, account, engine, make_context(), n=2500)
+        assert sell_ratio(high_profit) > sell_ratio(low_profit) + 0.02, name
+
+
+def test_every_persona_buys_more_when_loss_is_deeper():
+    """每个 AI 都评估自己的亏损：跌得越多，越愿意买入。"""
+    price = Decimal("7.20")
+    cost_shallow = price / Decimal("0.98")   # 浮亏 2%
+    cost_deep = price / Decimal("0.90")      # 浮亏 10%
+    cfg = MarketConfig(seed=42)
+    for name in cfg.personas:
+        cfg, engine, account = make_ctx(persona=name, price=str(price))
+        model = TradingModel(cfg)
+        account.cost_basis = cost_shallow * account.total_stocks
+        shallow = collect(model, account, engine, make_context(), n=2500)
+        account.cost_basis = cost_deep * account.total_stocks
+        deep = collect(model, account, engine, make_context(), n=2500)
+        assert (1 - sell_ratio(deep)) > (1 - sell_ratio(shallow)) + 0.02, name
+
+
+def test_profit_sell_and_loss_buy_are_monotonic():
+    """同一画像：浮盈 2%→10%→20% 卖出比例递增；浮亏 2%→10%→20% 买入比例递增。"""
+    cfg, engine, account = make_ctx(persona="day_trader", price="7.20")
+    model = TradingModel(cfg)
+    gains = []
+    for pct in ("1.01", "1.02", "1.04"):
+        account.cost_basis = Decimal("7.20") / Decimal(pct) * account.total_stocks
+        gains.append(sell_ratio(collect(model, account, engine, make_context(), n=3000)))
+    assert gains[0] < gains[1] < gains[2]
+
+    buys = []
+    for pct in ("0.98", "0.90", "0.80"):
+        account.cost_basis = Decimal("7.20") / Decimal(pct) * account.total_stocks
+        buys.append(1 - sell_ratio(collect(model, account, engine, make_context(), n=3000)))
+    assert buys[0] < buys[1] < buys[2]
+
+
 def test_limit_up_reduces_participation_and_bullish_chasers_buy():
     """涨停时整体交易 AI 大幅减少；看好后市时追高型画像仍在涨停价买入。"""
     cfg, engine, account = make_ctx(price="7.92", open_price="7.20", persona="noise")

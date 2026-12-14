@@ -260,16 +260,21 @@ class TradingModel:
 
         score = self._score(persona, signals)
 
-        # ---- 散户行为修正：处置效应 / 亏损死扛 / 越跌越买 / 恐慌 / 彩票偏好 ----
+        # ---- 每个 AI 都评估自己的持仓盈亏：盈利越高越想卖，亏得越多越想买 ----
+        # 各画像的 disposition_sens / avg_down_sens 在基础强度上叠加，因此不存在「完全不看盈亏」的 AI。
         pnl_pct = account.unrealized_pnl_pct(engine.current_price)
-        if pnl_pct > 0 and persona.profit_take_pct > 0:
-            excess = clip((pnl_pct - persona.profit_take_pct)
-                          / max(persona.profit_take_pct, 1.0), 0.0, 2.0)
-            score -= persona.disposition_sens * excess      # 浮盈越多越想卖
+        if pnl_pct > 0:
+            take = max(float(persona.profit_take_pct), 1.0)
+            # 以 2×profit_take_pct 作为「满格」参考，浮盈越高因子越大（上限 4 倍，单调递增）
+            profit_factor = clip(pnl_pct / (take * 2.0), 0.0, 4.0)
+            sell_sens = persona.disposition_sens + cfg.universal_profit_sell
+            score -= sell_sens * profit_factor              # 浮盈越多，抛售意愿越强（连续单调）
         elif pnl_pct < 0:
             loss = -pnl_pct
-            score += persona.loss_hold_sens * clip(loss / 10.0, 0.0, 1.0)   # 死扛不卖
-            score += persona.avg_down_sens * clip(loss / 10.0, 0.0, 1.0)    # 越跌越买摊薄
+            loss_factor = clip(loss / 10.0, 0.0, 3.0)       # 亏 10% 记 1，亏得越多越买（上限 3）
+            score += persona.loss_hold_sens * min(loss_factor, 1.0)   # 死扛不卖
+            buy_sens = persona.avg_down_sens + cfg.universal_loss_buy
+            score += buy_sens * loss_factor                  # 越跌越买（每个 AI 都有基础项）
             market_down = (ctx.index_day_change_pct < -0.05
                            or ctx.stock_day_change_pct < -0.5)
             if loss > persona.panic_pct and market_down:

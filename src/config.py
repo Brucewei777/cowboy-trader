@@ -233,6 +233,11 @@ class MarketConfig:
     # 日内短线投机客判断「相对当日 VWAP 偏离」的归一化尺度（0.8% 视为满分）
     vwap_dev_scale: float = 0.8
 
+    # 每个 AI 都会评估自己的持仓盈亏：盈利越高越想卖、亏得越多越想买。
+    # 各画像的 disposition_sens / avg_down_sens 在这两个基础强度上叠加。
+    universal_profit_sell: float = 0.6    # 盈利卖出基础强度（相对 profit_take_pct 归一）
+    universal_loss_buy: float = 0.5       # 亏损买入基础强度（亏 10% 记 1，最多 3 倍）
+
     # 挂单离现价过远时视为「过期报价」，AI 会优先撤掉/重挂，让订单簿跟随最新价格
     stale_order_pct: float = 0.012          # 离现价超过 1.2% 视为过期
     stale_manage_prob: float = 0.6          # 存在过期委托时额外触发管理的概率
