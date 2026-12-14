@@ -1,0 +1,47 @@
+initial engine open=7.22 current=7.22 accounts=50000 time_span=2min
+
+====================================================================================================
+DAY 0  simulated_date=2026-01-10  open=7.22  trades=23  orders=311
+====================================================================================================
+  aggressor mixes: BUY fills=0 shares / 0 trades ; SELL fills=37300 shares / 23 trades
+  execution prices=[Decimal('7.22')] current changes=0/300 current seen=[Decimal('7.22')]
+  high/low=7.22/7.22 vol=37300 turnover(vol/3.11e8)=0.000120
+  distinct price levels per aggressor: {1: 22} max=1
+  book: 6 bid levels / 5 ask levels ; bids top=7.22x3297400, 7.21x1689500, 7.20x2019100, 7.19x3482400 ; asks top=7.23x33000, 7.24x35400, 7.25x23100, 7.26x23700
+  resting qty bids=13164100 asks=120500
+  money delta=0.00  shares delta=0
+  predicted share destruction from aggressor-BUY fills (passive-sell double deduction) = -0 ; actual = 0 => MATCH
+  suppressed prints: 卖出成功=175 卖出失败=0 买入失败=0 why?=0
+  after close: shares=299994700 (delta vs pre-close 0), accounts with freeze_stock<0=67, sum(freeze_stock)=-120500
+
+====================================================================================================
+DAY 1  simulated_date=2026-01-11  open=7.22  trades=24  orders=326
+====================================================================================================
+  aggressor mixes: BUY fills=1600 shares / 1 trades ; SELL fills=46700 shares / 23 trades
+  execution prices=[Decimal('7.22')] current changes=0/300 current seen=[Decimal('7.22')]
+  high/low=7.22/7.22 vol=48300 turnover(vol/3.11e8)=0.000155
+  distinct price levels per aggressor: {1: 22} max=1
+  book: 6 bid levels / 5 ask levels ; bids top=7.22x5187300, 7.21x3627000, 7.20x9736500, 7.19x1790200 ; asks top=7.23x38600, 7.24x30000, 7.25x21500, 7.26x28600
+  resting qty bids=21722700 asks=128200
+  money delta=0.00  shares delta=-1600
+  predicted share destruction from aggressor-BUY fills (passive-sell double deduction) = -1600 ; actual = -1600 => MATCH
+  suppressed prints: 卖出成功=169 卖出失败=0 买入失败=0 why?=0
+  after close: shares=299993100 (delta vs pre-close 0), accounts with freeze_stock<0=60, sum(freeze_stock)=-128200
+
+====================================================================================================
+DAY 2  simulated_date=2026-01-12  open=7.22  trades=26  orders=328
+====================================================================================================
+  aggressor mixes: BUY fills=1100 shares / 1 trades ; SELL fills=57000 shares / 25 trades
+  execution prices=[Decimal('7.22')] current changes=0/300 current seen=[Decimal('7.22')]
+  high/low=7.22/7.22 vol=58100 turnover(vol/3.11e8)=0.000187
+  distinct price levels per aggressor: {1: 25} max=1
+  book: 6 bid levels / 5 ask levels ; bids top=7.22x6388600, 7.21x4770300, 7.20x1749300, 7.19x2509600 ; asks top=7.23x19600, 7.24x22600, 7.25x25300, 7.26x35900
+  resting qty bids=20150300 asks=113700
+  money delta=0.00  shares delta=-1100
+  predicted share destruction from aggressor-BUY fills (passive-sell double deduction) = -1100 ; actual = -1100 => MATCH
+  suppressed prints: 卖出成功=166 卖出失败=0 买入失败=0 why?=0
+  after close: shares=299992000 (delta vs pre-close 0), accounts with freeze_stock<0=55, sum(freeze_stock)=-113700
+
+Interpretation: AI BUY limit = current - delta and AI SELL limit = current + delta
+(delta in {0,0.01..0.05}), so neither side is ever marketable except delta=0;
+all executions print at the current price, which therefore never changes.

@@ -1,0 +1,57 @@
+================================================================================================
+A. fresh engine, time_difference is None (this is what build_market() creates)
+================================================================================================
+  time_difference=None time_span=2
+  call 1 (price 7.25): rows=1 time_array=['2026-01-11 09:30:00'] keys=['2026-01-11 09:30:00'] df_days=['2026-01-11 09:30:00']
+  call 2 (price 7.30): rows=1 time_array=['2026-01-11 09:30:00'] keys=['2026-01-11 09:30:00'] df_days=['2026-01-11 09:30:00']
+  call 3 (price 7.35): rows=1 time_array=['2026-01-11 09:30:00'] keys=['2026-01-11 09:30:00'] df_days=['2026-01-11 09:30:00']
+  -> one row only, always 2026-01-11 09:30:00; the minute price is overwritten.
+  MainUI filter today=2026-12-14: rows kept=0 (chart would be empty)
+
+================================================================================================
+B. engine.initialize_data(): virtual clock starts at 09:30
+================================================================================================
+  time_difference=-1 days +21:53:31.926524 initial time_array=['2026-12-14 09:30:00']
+  immediately (same real minute): rows=1 time_array=['2026-12-14 09:30:00'] keys=['2026-12-14 09:30:00'] df_days=['2026-12-14 09:30:00']
+  again within the same minute: rows=1 time_array=['2026-12-14 09:30:00'] keys=['2026-12-14 09:30:00'] df_days=['2026-12-14 09:30:00']
+  virtual +1 minute: rows=2 time_array=['2026-12-14 09:30:00', '2026-12-14 09:31:00'] keys=['2026-12-14 09:30:00', '2026-12-14 09:31:00'] df_days=['2026-12-14 09:30:00', '2026-12-14 09:31:00']
+  virtual +3 minutes (09:32 skipped): rows=3 time_array=['2026-12-14 09:30:00', '2026-12-14 09:31:00', '2026-12-14 09:33:00'] keys=['2026-12-14 09:30:00', '2026-12-14 09:31:00', '2026-12-14 09:33:00'] df_days=['2026-12-14 09:30:00', '2026-12-14 09:31:00', '2026-12-14 09:33:00']
+  -> 09:32 is missing; nothing resamples/back-fills. A slow/stalled tick
+     leaves a hole in the intraday line, and repeated calls overwrite the
+     current minute's price instead of adding a point.
+
+================================================================================================
+C. settlement() state + build_market() replacement
+================================================================================================
+卖出成功：500 股 600778 @ 8.00，收入 0.00-----2026-12-14 11:36:28.077603
+  before settlement: trades=1 orders=2 book_asks=1 intraday_rows=11 time_array_len=1
+  after settlement : trades=1 orders=2 book_asks=0 intraday_kline={} time_array_len=1 close_price=7.30
+  -> only the book is cleared; trades/orders/time_array survive on the old object.
+  after build_market: new engine is old? False; new trades=0 new orders=0 new_time_difference=None new_time_array=[]
+  old engine still holds trades=1 orders=2 but is unreachable from the market
+
+================================================================================================
+D. MainUI.closeEvent CSV branch
+================================================================================================
+  new engine trades[0] raises IndexError: list index out of range
+  non-empty case: keys is dict_keys([...]); `if not keys:` is False -> writer never runs
+  empty case    : trades[0] raises IndexError -> caught by except, prints 保存失败
+  => data.csv is never written by the shipped closeEvent
+
+================================================================================================
+E. initialize_data() does not clear the order book
+================================================================================================
+卖出成功：500 股 600778 @ 8.00，收入 0.00-----2026-12-14 11:36:29.655391
+  before initialize_data: asks=1 orders=1 current=7.22
+  after  initialize_data: asks=1 orders=1 current=7.22 (pre-start resting orders survive a 'new session' reset)
+
+================================================================================================
+F. time_span other than 2 breaks the intraday series
+================================================================================================
+  time_span=3: ValueError: All arrays must be of the same length
+  time_span=30: ValueError: All arrays must be of the same length
+  time_span=60: ValueError: minute must be in 0..59
+  time_span=2 (the hard-coded engine value) is the only value that works:
+    _init_intraday_time_array pre-seeds time_span-1 future minutes;
+    get_intra_day_price builds DataFrame(day=time_array, close=price_dict.values())
+    with different lengths -> ValueError for span>=3; span>=31 also overflows minutes.

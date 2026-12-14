@@ -1,0 +1,82 @@
+[setup] 50000 AI accounts generated in 1.30s, engine open=7.22, date_array[0..2]=['2026-01-10', '2026-01-11', '2026-01-12']
+[setup] money=164062610100.00 shares=299994700 accounts=50000 engine.time_span=2
+[scale] top-3 cash accounts=['229273500.00', '229161700.00', '228033500.00']
+[scale] total AI cash=164062610100.00 vs float market cap at 7.22 = 2165961734.00
+
+====================================================================================================
+DAY 0  (date_index=0, simulated date=2026-01-10)
+====================================================================================================
+  open
+    money=164062610100.00  (cash=164062610100.00 freeze_cash=0.0)
+    shares=299994700  (tradable=299994700 untradable=0 freeze_stock=0)
+    negatives: cash=0 freeze_cash=0 tradable=0 freeze_stock=0 total_shares=0 | accts with freeze_cash>0=0
+  after 300 ticks (0.12s)
+    money=164062610100.00  (cash=163967846539.00 freeze_cash=94763561.00)
+    shares=299994700  (tradable=299836900 untradable=37300 freeze_stock=120500)
+    negatives: cash=0 freeze_cash=0 tradable=0 freeze_stock=0 total_shares=0 | accts with freeze_cash>0=222
+    engine: orders_created=312 trades=23 trade_qty=37300 trade_value=269306.00
+            price current=7.22 high=7.22 low=7.22 trade_min=7.22 trade_max=7.22
+            book levels=11 book_qty=13284600 book_orders=289 leaked_n=0 leaked_qty=0 leaked_buy_value=0 sample=[]
+    delta vs open: money=0.00 shares=0
+    suppressed prints: 卖出失败=0 买入失败=0 why?=0 卖出成功=175
+  after close_market()
+    money=164062610100.00  (cash=164062610100.00 freeze_cash=0.00)
+    shares=299994700  (tradable=300115200 untradable=0 freeze_stock=-120500)
+    negatives: cash=0 freeze_cash=0 tradable=0 freeze_stock=67 total_shares=0 | accts with freeze_cash>0=0
+    delta close vs post-ticks: money=0.00 shares=0
+    delta close vs open:      money=0.00 shares=0
+    closed freeze_cash stranded=0.00 neg_freeze_stock=67 neg_tradable=0
+    rebuilt engine for next day at open=7.22; old engine trades/orders/time_array discarded
+    next-open (same accounts, fresh engine) money=164062610100.00 shares=299994700 neg_tradable=0 neg_freeze_stock=67
+
+====================================================================================================
+DAY 1  (date_index=1, simulated date=2026-01-11)
+====================================================================================================
+  open
+    money=164062610100.00  (cash=164062610100.00 freeze_cash=0.00)
+    shares=299994700  (tradable=300115200 untradable=0 freeze_stock=-120500)
+    negatives: cash=0 freeze_cash=0 tradable=0 freeze_stock=67 total_shares=0 | accts with freeze_cash>0=0
+  after 300 ticks (0.14s)
+    money=164062610100.00  (cash=163906118484.00 freeze_cash=156491616.00)
+    shares=299993100  (tradable=299937100 untradable=48300 freeze_stock=7700)
+    negatives: cash=0 freeze_cash=0 tradable=0 freeze_stock=67 total_shares=0 | accts with freeze_cash>0=243
+    engine: orders_created=327 trades=24 trade_qty=48300 trade_value=348726.00
+            price current=7.22 high=7.22 low=7.22 trade_min=7.22 trade_max=7.22
+            book levels=11 book_qty=21850900 book_orders=303 leaked_n=0 leaked_qty=0 leaked_buy_value=0 sample=[]
+    delta vs open: money=0.00 shares=-1600
+    suppressed prints: 卖出失败=0 买入失败=0 why?=0 卖出成功=169
+  after close_market()
+    money=164062610100.00  (cash=164062610100.00 freeze_cash=0.00)
+    shares=299993100  (tradable=300121300 untradable=0 freeze_stock=-128200)
+    negatives: cash=0 freeze_cash=0 tradable=0 freeze_stock=60 total_shares=0 | accts with freeze_cash>0=0
+    delta close vs post-ticks: money=0.00 shares=0
+    delta close vs open:      money=0.00 shares=-1600
+    closed freeze_cash stranded=0.00 neg_freeze_stock=60 neg_tradable=0
+    rebuilt engine for next day at open=7.22; old engine trades/orders/time_array discarded
+    next-open (same accounts, fresh engine) money=164062610100.00 shares=299993100 neg_tradable=0 neg_freeze_stock=60
+
+====================================================================================================
+DAY 2  (date_index=2, simulated date=2026-01-12)
+====================================================================================================
+  open
+    money=164062610100.00  (cash=164062610100.00 freeze_cash=0.00)
+    shares=299993100  (tradable=300121300 untradable=0 freeze_stock=-128200)
+    negatives: cash=0 freeze_cash=0 tradable=0 freeze_stock=60 total_shares=0 | accts with freeze_cash>0=0
+  after 300 ticks (0.13s)
+    money=164062610100.00  (cash=163917479540.00 freeze_cash=145130560.00)
+    shares=299992000  (tradable=299948400 untradable=58100 freeze_stock=-14500)
+    negatives: cash=0 freeze_cash=0 tradable=0 freeze_stock=60 total_shares=0 | accts with freeze_cash>0=248
+    engine: orders_created=329 trades=26 trade_qty=58100 trade_value=419482.00
+            price current=7.22 high=7.22 low=7.22 trade_min=7.22 trade_max=7.22
+            book levels=11 book_qty=20264000 book_orders=303 leaked_n=0 leaked_qty=0 leaked_buy_value=0 sample=[]
+    delta vs open: money=0.00 shares=-1100
+    suppressed prints: 卖出失败=0 买入失败=0 why?=0 卖出成功=166
+  after close_market()
+    money=164062610100.00  (cash=164062610100.00 freeze_cash=0.00)
+    shares=299992000  (tradable=300105700 untradable=0 freeze_stock=-113700)
+    negatives: cash=0 freeze_cash=0 tradable=0 freeze_stock=55 total_shares=0 | accts with freeze_cash>0=0
+    delta close vs post-ticks: money=0.00 shares=0
+    delta close vs open:      money=0.00 shares=-1100
+    closed freeze_cash stranded=0.00 neg_freeze_stock=55 neg_tradable=0
+
+[done] total wall time 3.03s

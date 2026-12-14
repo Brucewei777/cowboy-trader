@@ -1,0 +1,97 @@
+==============================================================================
+A. item1: 3 passive bids 30@7.10 / 30@7.05 / 30@7.00, aggressive SELL 100@6.90
+   correct limit-order-book result: 90 traded (30+30+30), 10 rests at 6.90
+==============================================================================
+  before: ['7.10', '7.05', '7.00'] bid qty: {'7.10': 30, '7.05': 30, '7.00': 30}
+  trades=3 traded_qty=70 detail=[('7.10', 30), ('7.05', 30), ('7.00', 10)]
+  residual expected=10 listed? asks={}
+  [A] bids={'7.00': 20} asks={} current=7.00
+  [A] bid_prices=['7.00'] ask_prices=[]
+  [A] orders_in_dict=2 in_book=1 leaked=[('000004', '6.90', 30)]
+
+==============================================================================
+B. item1 mirror: 3 passive asks 30@7.10/7.05/7.00, aggressive BUY 100@7.30
+   correct result: 90 traded, 10 rests at 7.30
+==============================================================================
+  trades=3 traded_qty=70 detail=[('7.00', 30), ('7.05', 30), ('7.10', 10)]
+  residual expected=10 listed? bids={}
+  [B] bids={} asks={'7.10': 20} current=7.10
+  [B] bid_prices=[] ask_prices=['7.10']
+  [B] orders_in_dict=2 in_book=1 leaked=[('000004', '7.30', 30)]
+
+==============================================================================
+C. contrast: only 2 passive bids 30+30, aggressive SELL 100@6.90
+   buggy local remainder=10 > 0, so order is appended and quantity is corrected to 40 -> result is right here
+==============================================================================
+  trades=2 traded_qty=60
+  [C] bids={} asks={'6.90': 40} current=7.05
+  [C] bid_prices=[] ask_prices=['6.90']
+  [C] orders_in_dict=1 in_book=1 leaked=[]
+
+==============================================================================
+D. FIFO at same price: asks 7.10: A=40 then B=40; aggressive BUY 60
+==============================================================================
+  trades=[('000001', 40), ('000002', 20)]  (expect first seller order 1 qty40, second order 2 qty20)
+  asks left: [('000002', 20)]
+
+==============================================================================
+E. cross-price: resting ask 7.05 then aggressive BUY @7.10 -> must trade at 7.05
+==============================================================================
+  trades=[('7.05', 20)] current=7.05 (expect 7.05 x20)
+
+   mirror: resting bid 7.10 then aggressive SELL @7.05 -> must trade at 7.10
+  trades=[('7.10', 20)] current=7.10 (expect 7.10 x20)
+
+==============================================================================
+F. fully-filled aggressor stays in engine.orders (never removed)
+==============================================================================
+  trades=[('000002', 30)]
+  engine.orders keys=['000002'] quantities=[0] (aggressor 000002 fully filled but still tracked)
+
+==============================================================================
+G. get_orderbook best_bid uses dict insertion order, not sorted bid_prices
+==============================================================================
+  bid_prices(sorted)=['7.10', '7.00'] _get_top_bids=[('7.00', 10), ('7.10', 10)]
+  get_orderbook best_bid=7.00 best_ask=0 top_bids=[('7.00', 10), ('7.10', 10)] (best_bid should be 7.10)
+
+==============================================================================
+H. 6 bid levels, aggressive SELL sweeping all: top-5 truncation does not block
+==============================================================================
+  bid_prices after 6 inserts (top5 only)=['7.10', '7.05', '7.00', '6.95', '6.90'] bids_keys=['7.10', '7.05', '7.00', '6.95', '6.90', '6.85']
+  traded_qty=30 levels=['7.10', '7.05', '7.00'] (expect 60 across 6 levels)
+  [H] bids={'6.95': 10, '6.90': 10, '6.85': 10} asks={} current=7.00
+  [H] bid_prices=['6.95', '6.90', '6.85'] ask_prices=[]
+  [H] orders_in_dict=4 in_book=3 leaked=[('000007', '6.80', 30)]
+
+==============================================================================
+H2. top-5 truncation: 6th level re-enters sorted heaps once better levels are gone
+==============================================================================
+  bid_prices(top5)=['7.10', '7.05', '7.00', '6.95', '6.90'] 6th=6.85 excluded
+  after cancelling top-5 orders: bid_prices=['6.85'] book qty={'6.85': 10}
+  aggressive SELL 10@6.85 -> trades=[('6.85', 10)] (6th level filled once it becomes best)
+
+==============================================================================
+J. realistic player order: BUY 1000 lots (100,000 sh) @7.30 against the
+   day-0 ask book measured by s05 (7.23x33000, 7.24x35400, 7.25x23100,
+   7.26x23700, 7.27x5300); correct: 100,000 trade, 0 rest
+==============================================================================
+  trades=2 traded_qty=68400 (correct=100000; 100000-68400=31600 is lost)
+  buyer: cash=274434.00 freeze_cash=230680.00 untradable=68400
+  leaked=[('000006', '7.30', 31600)]
+  asks left={'7.25': 23100, '7.26': 23700, '7.27': 5300}
+  after close: buyer freeze_cash=230680.00 (219->230680-style cash stays locked)
+
+==============================================================================
+I. cancel_order: resting sell cancelled, account stays frozen (no refund path)
+==============================================================================
+卖出成功：500 股 600778 @ 8.00，收入 0.00-----2026-12-14 11:36:12.707112
+  after sell (resting): cash=1000000.0 fcash=0.0 trad=500 untrad=0 fstock=500 shares=1000 money=1000000.0
+  cancel_order(000001) -> True
+  after cancel:         cash=1000000.0 fcash=0.0 trad=500 untrad=0 fstock=500 shares=1000 money=1000000.0  book: {}
+  => 500 shares still frozen, engine has no account hook in cancel_order
+
+I2. cancel_order boundaries: two orders at one price, cancel one then the other
+  asks=[('000001', 200), ('000002', 300)] ask_prices=['8.00']
+  cancel first -> True; asks=[('000002', 300)]
+  cancel second -> True; asks_keys=[] ask_prices=[]
+  cancel missing 000999 -> False

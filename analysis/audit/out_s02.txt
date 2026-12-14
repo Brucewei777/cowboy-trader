@@ -1,0 +1,46 @@
+==========================================================================================
+A. resting sell 500 shares @8.00 then buyer lifts it in two fills (300 + 200)
+   seller starts with 1000 shares, so after selling 500 it must still have 500
+==========================================================================================
+卖出成功：500 股 600778 @ 8.00，收入 0.00-----2026-12-14 11:36:14.202916
+  A after placing resting sell       cash=1000000.0 freeze_cash=0.0 tradable=500 untradable=0 freeze_stock=500 => total_shares=1000 total_money=1000000.0
+  engine asks: {'8.00': 500}
+  A after passive fill 300           cash=1002400.00 freeze_cash=0.0 tradable=200 untradable=0 freeze_stock=200 => total_shares=400 total_money=1002400.00
+  expected tradable=500 freeze=200 (A sold 300, 200 still on offer, total 700)
+  engine asks: {'8.00': 200}
+  A after passive fill 200           cash=1004000.00 freeze_cash=0.0 tradable=0 untradable=0 freeze_stock=0 => total_shares=0 total_money=1004000.00
+  expected tradable=500 freeze=0  (A sold all 500, still owns 500)
+  ACTUAL  : tradable=0 freeze=0   -> 500 shares disappeared
+  A cash expected 1004000, actual 1004000.00
+  engine asks: {}
+
+==========================================================================================
+B. control: same 500-share sale executed by an AGGRESSIVE seller
+   (the engine never touches the aggressor account; sell() does it once)
+==========================================================================================
+  B3 after resting buy               cash=999996000.00 freeze_cash=4000.00 tradable=0 untradable=0 freeze_stock=0 => total_shares=0 total_money=1000000000.00
+卖出成功：500 股 600778 @ 8.00，收入 4000.00-----2026-12-14 11:36:14.203234
+  A2 after aggressive sell 500       cash=1004000.00 freeze_cash=0.0 tradable=500 untradable=0 freeze_stock=0 => total_shares=500 total_money=1004000.00
+  expected/actual tradable=500 freeze=0 (correct path)
+  B3 after being filled              cash=999996000.00 freeze_cash=0.00 tradable=0 untradable=500 freeze_stock=0 => total_shares=500 total_money=999996000.00
+
+==========================================================================================
+C. get_portfolio_value ignores freeze_stock
+==========================================================================================
+卖出成功：500 股 600778 @ 8.00，收入 0.00-----2026-12-14 11:36:14.203311
+  after resting sell 500 @8.00: tradable=500 freeze_stock=500 cash=1000000.0
+  get_portfolio_value(7.22)=1003610.00
+  true value (incl. freeze_stock)=1007220.00
+  understatement=3610.00
+
+==========================================================================================
+D. aggressive partial buy (800 shares, only 500 available) then remainder filled later
+==========================================================================================
+卖出成功：500 股 600778 @ 8.00，收入 0.00-----2026-12-14 11:36:14.203403
+  C after buy 800 (500 filled)       cash=993600.00 freeze_cash=2400.00 tradable=0 untradable=500 freeze_stock=0 => total_shares=500 total_money=996000.00
+  expected: cash=1000000-4000-2400=993600, freeze_cash=2400, untradable=500
+卖出成功：300 股 600778 @ 8.00，收入 2400.00-----2026-12-14 11:36:14.203490
+  C after passive fill 300           cash=993600.00 freeze_cash=0.00 tradable=0 untradable=800 freeze_stock=0 => total_shares=800 total_money=993600.00
+  expected: cash=993600, freeze_cash=0, untradable=800
+  C after settle_accounts            cash=993600.00 freeze_cash=0.00 tradable=800 untradable=0 freeze_stock=0 => total_shares=800 total_money=993600.00
+  expected: tradable=800 (T+1 unlock)

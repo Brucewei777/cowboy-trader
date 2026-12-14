@@ -1,0 +1,7 @@
+PySide6==6.10.1
+matplotlib==3.10.8
+mplfinance==0.12.10b0
+pandas==2.3.3
+numpy==2.3.4
+scipy==1.16.3
+pytest==9.1.1

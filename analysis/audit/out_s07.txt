@@ -1,0 +1,66 @@
+====================================================================================================
+A. account generation
+====================================================================================================
+  accounts in dict=50000  AI list=49999  num_investors=25000   generate_account(amount) loop range(1,amount) -> 49999 AI accounts
+  accounts with initial shares>0: 24999; accounts with 0 shares: 25000
+  AI shares=199994700 (target total_shares*100 = 200000000); missing=5300
+  master: cash=50000000 shares=100000000 (33.3% of all shares)
+  AI cash total=164012610100.00 ; avg=3280317.81 ; top-3=['229273500.00', '229161700.00', '228033500.00']
+  AI float market cap at 7.22=1443961734.00
+  cash / AI float market cap = 113.6x
+  avg shares per share-holding account=8000.1
+
+  cash level formula: base_cash = level*15, real_cash=base+noise, *10000
+    level  1500: level*15= 22500 -> *10000 = 225000000, comment/intended '1500万' would be 15000000
+    level   750: level*15= 11250 -> *10000 = 112500000, comment/intended '750万' would be 7500000
+    level   300: level*15=  4500 -> *10000 = 45000000, comment/intended '300万' would be 3000000
+    level    75: level*15=  1125 -> *10000 = 11250000, comment/intended '75万' would be 750000
+    level    30: level*15=   450 -> *10000 = 4500000, comment/intended '30万' would be 300000
+    level     5: level*15=    75 -> *10000 = 750000, comment/intended '5万' would be 50000
+  weighted mean level=21.924 -> mean cash=3288600.0
+
+====================================================================================================
+B. per-order size implied by trade_shares()
+====================================================================================================
+  BUY : invest = floor(cash * risk / 500 / deal_price)   [unit: lots]
+        buy() multiplies by 100 -> shares; cost/cash = risk/5 (20%..100%)
+  SELL: invest = int(tradable * risk / 500)              [unit: lots]
+        sell() multiplies by 100 -> shares = tradable*risk/5
+    risk=1: avg cash 3280318 -> 908 lots = 90800 shares, cost=655576 = 20.0% of cash
+    risk=2: avg cash 3280318 -> 1817 lots = 181700 shares, cost=1311874 = 40.0% of cash
+    risk=3: avg cash 3280318 -> 2726 lots = 272600 shares, cost=1968172 = 60.0% of cash
+    risk=4: avg cash 3280318 -> 3634 lots = 363400 shares, cost=2623748 = 80.0% of cash
+    risk=5: avg cash 3280318 -> 4543 lots = 454300 shares, cost=3280046 = 100.0% of cash
+  richest account cash=229273500.00, risk=5 -> 317553 lots = 31755300 shares, cost=229273266.00, = 100.0% of cash, 15.88% of AI float
+  avg holding 8000 shares; sell risk=1 -> 16 lots = 1600 shares = 20.0% of holding
+  intended reading of the formula (cash*risk/500 yuan, then /price = shares) would be
+    risk=1 avg: 6561 yuan / 7.22 = 908 shares (the code then multiplies that by 100 again -> 100x oversizing)
+
+====================================================================================================
+C. wealth/risk tier distribution
+====================================================================================================
+  TradingModel.calculate_confidence tiers: {'1500(>=1000万)': 2933, '750(>=500万)': 6, '300(>=100万)': 8667, '75(<100万)': 38393}
+  cal_risk_prefer risk distribution: {1: 32338, 2: 13699, 3: 3962, 4: 0, 5: 0}
+  min account value=699800.00, min cash=698300.00 -> every account is > 500,000,
+  so cal_risk_prefer always takes the >500k branch; the weights branch (risk 4/5,
+  47% chance of risk=5) is dead code. Aggressive AI never exists.
+
+====================================================================================================
+D. unit / display checks
+====================================================================================================
+  turnover formula vol/3.11/1e8 with vol=37300: 0.0001199356913183279742765273312 (implies float 311000000.00 shares; actual AI float 199994700)
+  implied float / actual float = 1.56x; reported turnover understated by that factor
+  MainUI formats it with :.2f -> '0.00' (a fraction formatted as if percent)
+  price change fraction 0.009695290858725761772853185596 -> MainUI :.2f -> '0.01' (should be 0.97%)
+  振幅 is hard-coded Decimal('0.0') in get_intra_day_price
+  成交量 engine vol=37300 shares vs original_data Volume=254709 (手, 100 shares) -> unit mismatch in the stats panel
+
+====================================================================================================
+E. trade_shares() price formulas
+====================================================================================================
+  BUY branch test: current=6.64, close=7.22
+    `(current - close/close) < -0.07` = 5.64 < -0.07 = False  (never true)
+    intended `(current-close)/close < -0.07` = True
+  change_limit=(close/10)=0.72 (10% limit, OK)
+  BUY limit = current - delta, delta in 0..0.05 -> never above current
+  SELL limit = current + delta -> never below current; both non-marketable unless delta=0

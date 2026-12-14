@@ -1,0 +1,42 @@
+================================================================================================
+P1. resting sell 500@8.00 by A + resting buy 500@7.90 by B, then close_market()
+================================================================================================
+卖出成功：500 股 600778 @ 8.00，收入 0.00-----2026-12-14 11:36:15.690225
+  A pre-close                                cash=1000000.0 freeze_cash=0.0 tradable=500 untradable=0 freeze_stock=500 => total_shares=1000 total_money=1000000.0
+  B pre-close                                cash=996050.00 freeze_cash=3950.00 tradable=0 untradable=0 freeze_stock=0 => total_shares=0 total_money=1000000.00
+  book: asks={'8.00': 500} bids={'7.90': 500}
+  A after settle_accounts->settlement        cash=1000000.0 freeze_cash=0.0 tradable=1500 untradable=0 freeze_stock=-500 => total_shares=1000 total_money=1000000.0
+  B after settle_accounts->settlement        cash=1000000.00 freeze_cash=0.00 tradable=0 untradable=0 freeze_stock=0 => total_shares=0 total_money=1000000.00
+  A should be tradable=1000 freeze_stock=0 (sell order cancelled at close).
+  ACTUAL: tradable=1500, freeze_stock=-500 -> +500 tradable and negative freeze.
+卖出成功：1500 股 600778 @ 8.00，收入 0.00-----2026-12-14 11:36:15.690401
+  oversell check: A.sell(1500 shares) while true holding is 1000 -> returned True; tradable=0 freeze_stock=1000
+  => the inflated tradable passes sell()'s only guard (tradable >= quantity).
+  A after next-day settle_accounts again     cash=1000000.0 freeze_cash=0.0 tradable=1000 untradable=0 freeze_stock=0 => total_shares=1000 total_money=1000000.0
+  negative freeze is folded back next close (temporary +500 tradable window).
+卖出成功：500 股 600778 @ 8.00，收入 0.00-----2026-12-14 11:36:15.690489
+  A with settlement()->settle_accounts       cash=1000000.0 freeze_cash=0.0 tradable=1000 untradable=0 freeze_stock=0 => total_shares=1000 total_money=1000000.0
+  B with settlement()->settle_accounts       cash=1000000.00 freeze_cash=0.00 tradable=0 untradable=0 freeze_stock=0 => total_shares=0 total_money=1000000.00
+  correct order gives tradable=1000, freeze_stock=0, cash refunded.
+
+================================================================================================
+P2. leaked aggressive BUY: 100 shares @7.30 against 30@7.10 + 30@7.05 + 30@7.00
+    engine fills 70, loses 30 (not in book). buy() froze 30*7.30 = 219.
+================================================================================================
+  B after aggressive buy 100                 cash=999288.50 freeze_cash=219.00 tradable=0 untradable=70 freeze_stock=0 => total_shares=70 total_money=999507.50
+  leaked orders: [('000004', '7.30', 30)]
+  engine bids={} asks={'7.10': 20}
+  B after close #1                           cash=999288.50 freeze_cash=219.00 tradable=70 untradable=0 freeze_stock=0 => total_shares=70 total_money=999507.50
+  B after close #2                           cash=999288.50 freeze_cash=219.00 tradable=70 untradable=0 freeze_stock=0 => total_shares=70 total_money=999507.50
+  freeze_cash=219 survives every settlement: no order in bids -> never refunded.
+
+================================================================================================
+P3. leaked aggressive SELL: 100 shares @6.90 against 30@7.10 + 30@7.05 + 30@7.00
+    engine sells 70, loses 30 (not in book). sell() froze 30 shares.
+================================================================================================
+卖出成功：100 股 600778 @ 6.90，收入 494.50-----2026-12-14 11:36:15.690894
+  A after aggressive sell 100                cash=1000494.50 freeze_cash=0.0 tradable=900 untradable=0 freeze_stock=30 => total_shares=930 total_money=1000494.50
+  leaked orders: [('000004', '6.90', 30)]
+  A after close #1                           cash=1000494.50 freeze_cash=0.0 tradable=930 untradable=0 freeze_stock=0 => total_shares=930 total_money=1000494.50
+  A owns 1000-70=930 -> settle_accounts folds the 30 frozen shares, so the
+  leaked sell residual is accidentally released (unlike the leaked buy cash).
