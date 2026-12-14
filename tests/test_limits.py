@@ -61,12 +61,13 @@ def test_trade_price_stays_inside_limits():
 def test_reference_price_follows_trades():
     _cfg, engine, buyer, seller = make_engine(enforce=False)
     start = engine.reference_price
-    for _ in range(30):
+    seller.tradable_stocks = 100000
+    for _ in range(300):
         engine.submit_order("SELL", Decimal("7.50"), 100, str(seller.user_id))
         engine.submit_order("BUY", Decimal("7.50"), 100, str(buyer.user_id))
     assert engine.reference_price > start
-    assert engine.reference_price < 7.60
-    assert engine.reference_price > 7.30
+    assert engine.reference_price < 7.50
+    assert engine.reference_price > 7.20
 
 
 def test_daily_limits_reset_from_previous_close():
@@ -85,30 +86,40 @@ def test_daily_limits_reset_from_previous_close():
     assert market.engine.limit_down == Decimal("6.75")   # 7.50 × 0.9
 
 
-def test_intraday_session_is_half_hour_and_minute_volumes():
-    """分时时段 09:30–10:00（30 分钟）；成交量按模拟分钟聚合。"""
-    cfg = MarketConfig(open_price=Decimal("7.05"), trade_minutes=30)
+def test_intraday_session_half_hour_and_bucket_aggregation():
+    """时段 09:30–10:00；1800 tick/天；每 10 个 tick 聚合一个分时点 + 一根量柱。"""
+    cfg = MarketConfig(open_price=Decimal("7.05"), trade_minutes=30, ticks_per_day=1800)
     engine = StockMatchingEngine(cfg, open_price=Decimal("7.05"),
                                  prev_close=Decimal("7.05"))
     engine.initialize_data()
     assert engine.sim_start.strftime("%H:%M") == "09:30"
     assert engine.sim_end.strftime("%H:%M") == "10:00"
     assert engine.sim_end - engine.sim_start == timedelta(minutes=30)
-    assert len(engine.minute_volumes) == 30
+    assert engine.chart_point_ticks == 10
+    assert engine.bucket_count == 180
+    assert len(engine.bucket_volumes) == 180
+    assert len(engine.bucket_closes) == 180
 
     buyer = TradingAccount(Decimal("1000000"), 0)
-    seller = TradingAccount(Decimal("1000000"), 1000)
+    seller = TradingAccount(Decimal("1000000"), 2000)
     engine.set_accounts({str(buyer.user_id): buyer, str(seller.user_id): seller})
     engine.submit_order("SELL", Decimal("7.05"), 100, str(seller.user_id))
     engine.submit_order("BUY", Decimal("7.05"), 100, str(buyer.user_id))
-    assert engine.minute_volumes[0] == 100
-    assert engine.minute_closes[0] == 7.05
+    assert engine.bucket_volumes[0] == 100
+    assert engine.bucket_closes[0] == 7.05
 
-    for _ in range(5):                # 5 × 12s = 60s → 09:31
+    for _ in range(10):                # 10 × 1s = 10s → 第 1 个聚合段结束
         engine.tick()
+    assert engine.sim_time.strftime("%H:%M:%S") == "09:30:10"
     engine.submit_order("SELL", Decimal("7.06"), 200, str(seller.user_id))
     engine.submit_order("BUY", Decimal("7.06"), 200, str(buyer.user_id))
-    assert engine.minute_volumes[1] == 200
-    assert engine.minute_closes[1] == 7.06
-    assert engine.minute_closes[2] is None      # 该分钟尚无成交
-    assert sum(engine.minute_volumes) == 300
+    assert engine.bucket_volumes[0] == 300       # 第 10 个 tick 的成交仍属于第 1 段
+    assert engine.bucket_closes[0] == 7.06
+
+    engine.tick()                      # 第 11 个 tick → 进入第 2 个聚合段
+    engine.submit_order("SELL", Decimal("7.07"), 300, str(seller.user_id))
+    engine.submit_order("BUY", Decimal("7.07"), 300, str(buyer.user_id))
+    assert engine.bucket_volumes[1] == 300
+    assert engine.bucket_closes[1] == 7.07
+    assert engine.bucket_closes[2] is None
+    assert sum(engine.bucket_volumes) == 600

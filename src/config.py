@@ -186,7 +186,7 @@ class MarketConfig:
     # ---------- 大盘指数 ----------
     index_base: float = 3200.0
     index_tick_pct: float = 0.0002       # 每个 tick 在 ±0.02% 内均匀变化
-    index_trend_ticks: int = 10
+    index_trend_ticks: int = 120         # 指数趋势回看 120 tick（约 2 分钟模拟时间）
     index_display_digits: int = 2
 
     # ---------- 价格与规则 ----------
@@ -199,11 +199,13 @@ class MarketConfig:
 
     # ---------- 交易时间 ----------
     trade_minutes: float = 30.0          # 交易时段 09:30–10:00（半小时）
-    ticks_per_day: int = 150
+    ticks_per_day: int = 1800            # 每个 tick 模拟 1 秒；150 个 UI 帧/天，每帧跑 12 tick
     day_real_seconds: float = 120.0
+    chart_point_ticks: int = 10          # 分时图每 10 个 tick 画一个点 + 一根成交量柱（共 180 个）
+    ticks_per_frame: int = 12            # UI 每次 800ms 定时器推进的 tick 数
 
     # ---------- AI 订单流 ----------
-    accounts_per_tick: int = 1500
+    accounts_per_tick: int = 125         # 1800 tick × 125 = 22.5 万次采样/天（与旧版一致）
     size_pct_base: float = 0.008         # 单笔仓位 = base × 风险档 × 画像倍数
     size_pct_max: float = 0.06
     risk_weights: Tuple[float, ...] = (0.01, 0.05, 0.12, 0.35, 0.47)
@@ -216,7 +218,7 @@ class MarketConfig:
     # 所有画像共有的「价格偏离开盘价」回归强度（负=均值回归，抑制单边）
     # 价格只由订单流决定：不再有「相对参考价/昨收」的全局回归项。
     # AI 的参考价 EMA 只用于各画像自身的短线动量/反转判断（见 TradingModel._signals）。
-    reference_ema_alpha: float = 0.035      # 参考价 EMA 更新速度（约 20~25 个 tick 跟上新价位）
+    reference_ema_alpha: float = 0.003      # 参考价 EMA 更新速度（约每 5~6 分钟模拟时间跟上新价位）
     # 日内短线投机客判断「相对当日 VWAP 偏离」的归一化尺度（0.8% 视为满分）
     vwap_dev_scale: float = 0.8
 
@@ -238,14 +240,15 @@ class MarketConfig:
     stale_cancel_per_tick: int = 300
 
     # 情绪：由大盘 tick 收益、个股涨跌、消息共同驱动
-    sentiment_decay: float = 0.90
+    sentiment_decay: float = 0.9913
     sentiment_index_weight: float = 8.0
     sentiment_stock_weight: float = 4.0
 
     # 突发消息（只影响 AI 情绪，不改指数本身）
-    news_prob_per_tick: float = 0.0015   # 约 0.2 条/天
+    news_prob_per_tick: float = 0.000125   # 约 0.2 条/天（1800 tick）
     news_strength: float = 0.9
-    news_decay_ticks: int = 30
+    news_decay_ticks: int = 360            # 消息影响约 6 分钟模拟时间
+    news_drift_per_tick: float = 0.0017    # 消息存在期间每 tick 给情绪加的方向性漂移
 
     # ---------- 画像 ----------
     personas: Dict[str, PersonaSpec] = field(

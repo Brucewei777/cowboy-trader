@@ -318,7 +318,8 @@ class ShareMarket:
 
         if self.news is not None:
             self.news["remaining"] -= 1
-            self.sentiment = clip(self.sentiment + self.news["dir"] * 0.02)
+            self.sentiment = clip(self.sentiment
+                                  + self.news["dir"] * cfg.news_drift_per_tick)
             if self.news["remaining"] <= 0:
                 self.news = None
         self.sentiment = clip(self.sentiment)

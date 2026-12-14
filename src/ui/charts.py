@@ -162,14 +162,14 @@ class IntradayChart(ChartBase):
         self._title = "分时"
         self._session_start: Optional[datetime] = None
         self._session_end: Optional[datetime] = None
-        self._minute_volumes: List[float] = []
+        self._bucket_volumes: List[float] = []
         self._current_price = 0.0
 
     def set_data(self, series, index_series, open_price: float, title: str = "",
                  session_start: Optional[datetime] = None,
                  session_end: Optional[datetime] = None,
                  prev_close: Optional[float] = None,
-                 minute_volumes: Optional[Sequence[float]] = None,
+                 bucket_volumes: Optional[Sequence[float]] = None,
                  current_price: Optional[float] = None) -> None:
         self._series = list(series)
         self._index_series = list(index_series)
@@ -177,7 +177,7 @@ class IntradayChart(ChartBase):
         self._prev_close = float(prev_close or 0.0)
         self._session_start = session_start
         self._session_end = session_end
-        self._minute_volumes = list(minute_volumes or [])
+        self._bucket_volumes = list(bucket_volumes or [])
         self._current_price = float(current_price or 0.0)
         if title:
             self._title = title
@@ -274,8 +274,8 @@ class IntradayChart(ChartBase):
                 label, align, px = tick_time.strftime("%H:%M"), "center", x
             _text(painter, px, vol_rect.bottom() + 15, label, theme.TEXT_MUTED, 9, align=align)
 
-        # 分钟成交量柱（下方子图）
-        self._draw_minute_volume(painter, vol_rect, x_of, t0, total, reference, duration_min)
+        # 每 10 个 tick 的成交量柱（下方子图）
+        self._draw_volume_bars(painter, vol_rect, x_of, t0, total, reference)
 
         if not self._series:
             _text(painter, price_rect.center().x(), price_rect.center().y(),
@@ -370,18 +370,19 @@ class IntradayChart(ChartBase):
 
         self._draw_crosshair(painter, label_at=label_at)
 
-    def _draw_minute_volume(self, painter, rect: QRectF, x_of, t0: datetime,
-                            total: float, reference: float, duration_min: int) -> None:
-        """分时图下方：每分钟成交量柱（单位：手），红/绿按该分钟收盘相对上一分钟涨跌。"""
-        n = max(duration_min, len(self._minute_volumes), 1)
-        volumes = list(self._minute_volumes) + [0] * max(0, n - len(self._minute_volumes))
-        # 每分钟收盘价：分时序列的点是「分钟结束价」，时间 t = 该分钟结束时刻
+    def _draw_volume_bars(self, painter, rect: QRectF, x_of, t0: datetime,
+                          total: float, reference: float) -> None:
+        """分时图下方：每 10 个 tick 一根成交量柱（单位：手），红/绿按该段收盘相对上一段涨跌。"""
+        n = max(len(self._bucket_volumes), 1)
+        volumes = list(self._bucket_volumes)
+        bucket_seconds = max(total / n, 1.0)
+        # 每个聚合点的收盘价（分时序列的点是「每 10 个 tick 结束时的成交价」）
         closes: List[Optional[float]] = [None] * n
         for t, price in self._series:
-            idx = int(round((t - t0).total_seconds() / 60.0)) - 1
+            idx = int(round((t - t0).total_seconds() / bucket_seconds)) - 1
             if 0 <= idx < n:
                 closes[idx] = float(price)
-        # 当前未走完的分钟用实时价着色
+        # 当前未走完的聚合段用实时价着色
         current_idx = len(self._series)
         if 0 <= current_idx < n and self._current_price > 0:
             closes[current_idx] = float(self._current_price)

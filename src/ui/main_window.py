@@ -381,27 +381,31 @@ class StockTraderUI(QMainWindow):
             session_start = datetime(today.year, today.month, today.day, 9, 30)
             session_end = session_start + timedelta(minutes=engine.trade_minutes)
 
-        # 分时折线只画「每分钟结束时的成交价」：每个完整分钟一个点（09:31、09:32…），
-        # 不是每个 tick 一个点。当前未走完的分钟要等收盘后才出现新点。
+        # 分时折线只画「每 10 个 tick 一个点」：该 10 个 tick 结束时的成交价（09:30:10、09:30:20…），
+        # 不是每个 tick 一个点。当前未走完的 10 tick 要等结束后才出现新点。
         series = []
         index_series = []
         if engine.sim_start is not None and engine.sim_time is not None:
-            elapsed = (engine.sim_time - engine.sim_start).total_seconds()
-            completed = min(int(elapsed // 60), len(engine.minute_closes))
+            completed = min(engine.tick_count // engine.chart_point_ticks,
+                            engine.bucket_count)
+            bucket_seconds = max(
+                (engine.sim_end - engine.sim_start).total_seconds()
+                / max(1, engine.bucket_count), 1.0)
             prev_close = float(engine.close_price or engine.open_price)
             for i in range(completed):
-                close = engine.minute_closes[i]
-                if close is None:                # 该分钟没有成交：沿用上一分钟收盘
+                close = engine.bucket_closes[i]
+                if close is None:                # 该段没有成交：沿用上一段收盘
                     close = prev_close
-                series.append((engine.sim_start + timedelta(minutes=i + 1),
+                series.append((engine.sim_start
+                               + timedelta(seconds=(i + 1) * bucket_seconds),
                                float(close)))
                 prev_close = float(close)
-            # 大盘同样按分钟取该分钟最后一点，和个股折线一一对应
+            # 大盘同样按每 10 tick 取该段最后一点，和个股折线一一对应
             path = [point for point in self.market.index.path
                     if point["day"] is not None]
             pointer = 0
             for i in range(completed):
-                end_time = engine.sim_start + timedelta(minutes=i + 1)
+                end_time = engine.sim_start + timedelta(seconds=(i + 1) * bucket_seconds)
                 while pointer + 1 < len(path) and path[pointer + 1]["day"] <= end_time:
                     pointer += 1
                 if path and path[pointer]["day"] <= end_time:
@@ -414,8 +418,8 @@ class StockTraderUI(QMainWindow):
                                      session_end=session_end,
                                      prev_close=float(engine.close_price),
                                      current_price=float(engine.current_price),
-                                     minute_volumes=[v / self.config.lot_size
-                                                     for v in engine.minute_volumes])
+                                     bucket_volumes=[v / self.config.lot_size
+                                                     for v in engine.bucket_volumes])
         if self.recent_kline is not None and len(self.recent_kline):
             self.kline_chart.set_data(self.recent_kline,
                                       f"日K · {self.config.symbol}")
@@ -516,7 +520,12 @@ class StockTraderUI(QMainWindow):
 
     def _on_tick(self) -> None:
         try:
-            self.market.run_market()
+            engine = self.market.engine
+            # 1800 tick/天、现实 120 秒/天、定时器 800ms：每帧推进 12 个 tick
+            remaining = max(0, self.config.ticks_per_day - engine.tick_count)
+            batch = min(max(1, self.config.ticks_per_frame), remaining)
+            for _ in range(batch):
+                self.market.run_market()
             self._refresh_all()
         except Exception as exc:     # 防止单次异常打断 UI
             self.timer.stop()
