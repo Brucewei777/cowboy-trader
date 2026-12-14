@@ -82,7 +82,11 @@ class TradingModel:
     def _signals(self, account, engine, ctx: MarketContext):
         open_price = float(engine.open_price) if engine.open_price else 0.0
         price = float(engine.current_price)
-        reversion = (price - open_price) / open_price * 100 if open_price else 0.0
+        # 参考价用 EMA 跟随最新价；玩家把价格推高后，AI 的行为锚点会逐步上移
+        reference = float(getattr(engine, "reference_price", 0.0) or open_price)
+        reversion = (price - reference) / reference * 100 if reference else 0.0
+        prev_close = float(getattr(engine, "prev_close", 0.0) or open_price)
+        daily = (price - prev_close) / prev_close * 100 if prev_close else 0.0
         return {
             # 大盘：当日涨跌为主、最近 N tick 动量为辅（0.06% / 0.04% 视为满分）
             "index": clip(0.6 * clip(ctx.index_day_change_pct / 0.06)
@@ -92,6 +96,8 @@ class TradingModel:
                           + 0.5 * clip(ctx.stock_trend_pct / 0.8)),
             "sentiment": clip(ctx.sentiment),
             "reversion": clip(reversion / 1.5),
+            # 相对昨收的日级偏离（2% 视为满分）
+            "daily": clip(daily / 2.0),
         }
 
     def _score(self, persona: PersonaSpec, signals) -> float:
@@ -101,6 +107,8 @@ class TradingModel:
                 + persona.reversion_sens * signals["reversion"]
                 # 所有画像共有的均值回归项：价格偏离越大，反向概率越高，抑制单边
                 + self.config.common_reversion_sens * signals["reversion"]
+                # 日级锚定（相对昨收）：防止一路打到涨跌停
+                + self.config.daily_anchor_sens * signals["daily"]
                 + persona.bias)
 
     # ------------------------------------------------------------------ 报价
@@ -134,13 +142,12 @@ class TradingModel:
         limit = q2(limit)
         if limit <= 0:
             return None
-        if cfg.enforce_price_limit and engine.open_price:
-            anchor = engine.open_price
-            low = q2(anchor * (Decimal("1") - cfg.price_limit_pct))
-            high = q2(anchor * (Decimal("1") + cfg.price_limit_pct))
-            if limit > high:
+        if cfg.enforce_price_limit:
+            low = getattr(engine, "limit_down", None)
+            high = getattr(engine, "limit_up", None)
+            if high is not None and limit > high:
                 limit = high
-            elif limit < low:
+            elif low is not None and limit < low:
                 limit = low
         return limit
 

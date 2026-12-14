@@ -11,8 +11,12 @@ from config import MarketConfig
 def make_ctx(price="7.20", open_price="7.20", cash="1000000", stocks=10000,
              persona="noise", risk=3, **cfg_over):
     cfg = MarketConfig(seed=42, **cfg_over)
-    engine = StockMatchingEngine(cfg, open_price=cfg.open_price)
+    engine = StockMatchingEngine(cfg, open_price=Decimal(open_price),
+                                 prev_close=Decimal(open_price))
     engine.open_price = Decimal(open_price)
+    engine.close_price = Decimal(open_price)
+    engine.prev_close = Decimal(open_price)
+    engine.reference_price = float(open_price)
     engine.current_price = Decimal(price)
     account = TradingAccount(Decimal(cash), stocks, risk_preference=risk)
     account.persona = persona

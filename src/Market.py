@@ -72,9 +72,16 @@ class ShareMarket:
         return None
 
     # ------------------------------------------------------------------ 建市
-    def build_market(self, open_price=None) -> None:
+    def build_market(self, open_price=None, prev_close=None) -> None:
         price = D(open_price) if open_price is not None else self.config.open_price
-        self.engine = StockMatchingEngine(self.config, open_price=price)
+        if prev_close is not None:
+            reference_close = D(prev_close)
+        elif open_price is not None:
+            reference_close = price          # 本模拟里次日开盘 = 前一日收盘
+        else:
+            reference_close = D(self.last_close) if self.last_close is not None else price
+        self.engine = StockMatchingEngine(self.config, open_price=price,
+                                          prev_close=reference_close)
         self.index.start_day()
         self._load_data()
         self._seed_order_book(price)
@@ -214,8 +221,17 @@ class ShareMarket:
             persona = cfg.personas.get(account.persona, cfg.personas["noise"])
 
             # 1) 订单生命周期：撤单 / 追价
-            if self.engine.user_orders.get(key) and self.rng.random() < persona.cancel_p * ctx.activity:
-                self._manage_orders(key, account, persona, ctx)
+            #    价格移动后，远离现价的「过期委托」优先撤掉/重挂，让订单簿跟随最新价位
+            orders = self.engine.open_orders_for(key) if self.engine.user_orders.get(key) else []
+            if orders:
+                current = float(self.engine.current_price)
+                has_stale = any(abs(float(order.price) - current) / current > cfg.stale_order_pct
+                                for order in orders)
+                manage_prob = persona.cancel_p * ctx.activity
+                if has_stale:
+                    manage_prob = min(1.0, manage_prob + cfg.stale_manage_prob)
+                if self.rng.random() < manage_prob:
+                    self._manage_orders(key, account, persona, ctx)
 
             # 2) 新委托：挂单数达到上限就不再下单
             open_count = len(self.engine.user_orders.get(key, ()))
@@ -248,7 +264,13 @@ class ShareMarket:
         orders = self.engine.open_orders_for(key)
         if not orders:
             return
-        order = self.rng.choice(orders)
+        current = float(self.engine.current_price)
+        stale = [order for order in orders
+                 if abs(float(order.price) - current) / current > self.config.stale_order_pct]
+        if stale and self.rng.random() < 0.75:
+            order = self.rng.choice(stale)
+        else:
+            order = self.rng.choice(orders)
         self.behavior_stats["manage"] += 1
         if self.rng.random() < persona.chase_p:
             side, remaining = order.side, order.remaining

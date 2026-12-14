@@ -182,14 +182,24 @@ class MarketConfig:
     activity_tau: float = 0.12           # 曲线衰减时间常数（占全天比例）
 
     # 所有画像共有的「价格偏离开盘价」回归强度（负=均值回归，抑制单边）
+    # 所有画像共有的「价格偏离参考价」回归强度（负=均值回归）。参考价用 EMA 跟随最新价，
+    # 所以玩家把价格推高并站稳后，AI 的报价与方向会逐步围绕新的价格，而不是死守开盘价。
     common_reversion_sens: float = -2.0
+    reference_ema_alpha: float = 0.035      # 参考价 EMA 更新速度（约 20~25 个 tick 跟上新价位）
+    # 相对「昨收」的日级锚定：偏离越大越反向，避免开盘就一路打到涨跌停
+    daily_anchor_sens: float = -1.5
+
+    # 挂单离现价过远时视为「过期报价」，AI 会优先撤掉/重挂，让订单簿跟随最新价格
+    stale_order_pct: float = 0.012          # 离现价超过 1.2% 视为过期
+    stale_manage_prob: float = 0.6          # 存在过期委托时额外触发管理的概率
+
 
     # 单笔委托不超过对手盘可见深度（前 5 档）的这个比例，避免一笔单扫穿整个盘口
     max_order_depth_ratio: float = 0.5
 
     # 开盘前的隔夜挂单（给订单簿一个初始深度，避免开盘第一笔单把价格打飞）
     seed_levels: int = 5               # 上下各挂几档
-    seed_lots_per_level: int = 60      # 每档总手数
+    seed_lots_per_level: int = 120     # 每档总手数
     seed_accounts_per_level: int = 30  # 每档由几个账户分摊
 
     # 未成交委托总量上限：超过后每 tick 撤掉最老的一批，避免挂单无限堆积

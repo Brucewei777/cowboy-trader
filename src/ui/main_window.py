@@ -183,6 +183,10 @@ class StockTraderUI(QMainWindow):
         self.index_label = QLabel("大盘 --")
         self.index_label.setObjectName("dim")
         layout.addWidget(self.index_label)
+
+        self.limit_label = QLabel("涨停 -- / 跌停 --")
+        self.limit_label.setObjectName("dim")
+        layout.addWidget(self.limit_label)
         layout.addStretch(1)
 
         self.day_label = QLabel("第 1/30 天 · 0%")
@@ -339,6 +343,16 @@ class StockTraderUI(QMainWindow):
             f"大盘 {snapshot['level']:.2f}  {snapshot['change_pct']:+.2f}%")
         self.index_label.setStyleSheet(
             f"color: {color_for(snapshot['change_pct'])};")
+
+        engine = self.market.engine
+        limit_up = float(engine.limit_up)
+        limit_down = float(engine.limit_down)
+        at_up = price >= limit_up - 0.005
+        at_down = price <= limit_down + 0.005
+        tag = "  [涨停]" if at_up else ("  [跌停]" if at_down else "")
+        self.limit_label.setText(f"涨停 {limit_up:.2f} / 跌停 {limit_down:.2f}{tag}")
+        limit_color = theme.UP if at_up else (theme.DOWN if at_down else theme.TEXT_MUTED)
+        self.limit_label.setStyleSheet(f"color: {limit_color};")
         total_days = len(self.market.date_array) or 1
         progress = int(self._day_progress() * 100)
         self.day_label.setText(
@@ -511,6 +525,12 @@ class StockTraderUI(QMainWindow):
             self._refresh_all()
 
     def _do_trade(self, side: str, price: float, lots: int) -> bool:
+        engine = self.market.engine
+        if engine is not None and self.config.enforce_price_limit:
+            if price > float(engine.limit_up) or price < float(engine.limit_down):
+                self._msg(f"价格超出涨跌停：{float(engine.limit_down):.2f} ~ "
+                          f"{float(engine.limit_up):.2f}")
+                return False
         master = self.market.master_account
         value = Decimal(str(price))
         ok = (master.buy(self.config.symbol, lots, value, self.market.engine)

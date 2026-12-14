@@ -61,6 +61,18 @@ def main() -> int:
         window._refresh_all()
     print("价格框（手动填 7.11 后跑 10 tick）:", window.ticket.price_edit.text())
 
+    # 涨跌停校验
+    limit_up = float(engine.limit_up)
+    limit_down = float(engine.limit_down)
+    print(f"涨停 {limit_up:.2f} / 跌停 {limit_down:.2f}")
+    cash_before = window.market.master_account.cash
+    window.ticket.price_edit.setText(f"{limit_up + 0.5:.2f}")
+    window.ticket.amount_edit.setText("1")
+    window._on_buy(limit_up + 0.5, 1)
+    print("超出涨停价下单：", window.message_label.text(),
+          "| 冻结资金:", window.market.master_account.freeze_cash,
+          "| 现金未变:", window.market.master_account.cash == cash_before)
+
     # 非法输入
     window.ticket.price_edit.setText("")
     window.ticket.amount_edit.setText("")
@@ -98,11 +110,31 @@ def main() -> int:
     window._load_game()
     print("读档:", window.message_label.text(), "| 天数:", window.day_label.text())
 
-    # 读档后继续交易，让截图里有分时数据
+    # 读档后继续交易，并测试「把价格拉高后 AI 报价是否围绕新价位」
     window._toggle_trading()
-    for _ in range(40):
+    for _ in range(30):
         window.market.run_market()
         window._refresh_all()
+    for _ in range(10):
+        current_price = float(window.market.engine.current_price)
+        target = min(float(window.market.engine.limit_up) - 0.01, current_price + 0.06)
+        window._on_buy(round(target, 2), 800)
+        for _ in range(3):
+            window.market.run_market()
+            window._refresh_all()
+    engine = window.market.engine
+    current_price = float(engine.current_price)
+    asks = [float(p) for p in engine.ask_prices[:5]]
+    bids = [float(p) for p in reversed(engine.bid_prices[-5:])]
+    print("\n== 拉高价格后 ==")
+    print(f"现价 {current_price:.2f} | 涨停 {engine.limit_up} / 跌停 {engine.limit_down}")
+    print("卖盘:", [f"{p:.2f}" for p in asks], "| 买盘:", [f"{p:.2f}" for p in bids])
+    if asks:
+        print("卖盘对现价平均偏离: %.2f%%" % (sum(abs(p - current_price) / current_price * 100
+                                                for p in asks) / len(asks)))
+    if bids:
+        print("买盘对现价平均偏离: %.2f%%" % (sum(abs(p - current_price) / current_price * 100
+                                                for p in bids) / len(bids)))
     print("截图前刷新耗时: %.1f ms | 价格: %s" % (window.refresh_cost_ms, window.price_label.text()))
 
     app.processEvents()

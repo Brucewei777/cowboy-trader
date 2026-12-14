@@ -58,7 +58,7 @@ class StockMatchingEngine:
     """单标的限价订单簿撮合引擎。"""
 
     def __init__(self, config: Optional[MarketConfig] = None,
-                 open_price=None, symbol: str = ""):
+                 open_price=None, prev_close=None, symbol: str = ""):
         self.config = config or MarketConfig()
         self.symbol = symbol or self.config.symbol
         self.accounts: Dict[str, object] = {}
@@ -78,12 +78,23 @@ class StockMatchingEngine:
         self.trades: List[Dict] = []
 
         self.open_price: Decimal = D(open_price if open_price is not None else self.config.open_price)
+        self.prev_close: Decimal = D(prev_close if prev_close is not None else self.open_price)
         self.current_price: Decimal = self.open_price
-        self.close_price: Decimal = self.open_price
+        self.close_price: Decimal = self.prev_close
         self.high_price: Decimal = self.open_price
         self.low_price: Decimal = self.open_price
         self.vol: int = 0                     # 当日成交股数
         self.price_vol: Decimal = Decimal("0")  # 当日成交额（元）
+
+        # 每日涨跌停（以昨收为基准，四舍五入到分）
+        self.limit_pct: Decimal = self.config.price_limit_pct
+        self.limit_up: Decimal = q2(self.prev_close * (Decimal("1") + self.limit_pct))
+        self.limit_down: Decimal = q2(self.prev_close * (Decimal("1") - self.limit_pct))
+
+        # 自适应参考价（EMA）：AI 的「锚」不再固定于开盘价，而是跟随最新成交价
+        self.reference_price: float = float(self.prev_close)
+        self.reference_alpha: float = self.config.reference_ema_alpha
+        self.last_reject_reason: str = ""
 
         self.time_span: float = self.config.day_real_seconds / 60.0  # 供旧 UI 判断「一天结束」
         self.trade_minutes: float = self.config.trade_minutes
@@ -156,6 +167,10 @@ class StockMatchingEngine:
         price = q2(price)
         if quantity <= 0 or price <= 0:
             return None, []
+        if self.config.enforce_price_limit and (price > self.limit_up or price < self.limit_down):
+            self.last_reject_reason = f"价格超出涨跌停（{self.limit_down} ~ {self.limit_up}）"
+            return None, []
+        self.last_reject_reason = ""
 
         account = self.accounts.get(user_id)
         if account is None:
@@ -283,6 +298,8 @@ class StockMatchingEngine:
             self.low_price = price
         self.vol += qty
         self.price_vol += price * qty
+        if self.reference_alpha > 0:
+            self.reference_price += self.reference_alpha * (float(price) - self.reference_price)
         self._refresh_kline()
 
     def _refresh_kline(self) -> None:
