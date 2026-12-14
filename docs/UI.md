@@ -1,6 +1,6 @@
-# UI 设计说明（V3.12 专业终端）
+# UI 设计说明（V3.13 专业终端）
 
-> 截图：[ui_v14.png](ui_v14.png)
+> 截图：[ui_v15.png](ui_v15.png)
 > 启动：`cd src && ..\.venv\Scripts\python.exe MainUI.py`
 
 ## 1. 目标与结果

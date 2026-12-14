@@ -241,6 +241,7 @@ class ShareMarket:
             open_count = len(self.engine.user_orders.get(key, ()))
             if open_count >= persona.max_orders:
                 continue
+            self.behavior_stats["decide_calls"] += 1
             spec = self.trading_model.decide(account, self.engine, ctx)
             if not spec:
                 continue
@@ -252,9 +253,30 @@ class ShareMarket:
             self.behavior_stats["buy" if spec["side"] == "BUY" else "sell"] += 1
             if spec.get("aggressive"):
                 self.behavior_stats["aggressive"] += 1
+            if spec.get("limit_action") == "chase_high":
+                self.behavior_stats["limit_chase_orders"] += 1
+            elif spec.get("limit_action") == "dip_buy":
+                self.behavior_stats["limit_dip_orders"] += 1
+            # 涨跌停状态下的实际委托统计（用于验证涨停缩量/跌停抄底）
+            if self.engine.current_price >= self.engine.limit_up:
+                self.behavior_stats["limit_up_orders"] += 1
+                self.behavior_stats["limit_up_buy" if spec["side"] == "BUY"
+                                    else "limit_up_sell"] += 1
+                self.behavior_stats[f"limit_up_{account.persona}"] += 1
+            elif self.engine.current_price <= self.engine.limit_down:
+                self.behavior_stats["limit_down_orders"] += 1
+                self.behavior_stats["limit_down_buy" if spec["side"] == "BUY"
+                                    else "limit_down_sell"] += 1
+                self.behavior_stats[f"limit_down_{account.persona}"] += 1
             if trades:
                 self.behavior_stats["filled_qty"] += sum(t["qty"] for t in trades)
             self.persona_actions[account.persona] += 1
+
+        # 收盘/盘中处于涨跌停的 tick 数
+        if self.engine.current_price >= self.engine.limit_up:
+            self.behavior_stats["limit_up_ticks"] += 1
+        elif self.engine.current_price <= self.engine.limit_down:
+            self.behavior_stats["limit_down_ticks"] += 1
 
         # 3) 挂单总量上限：超过后撤销最老的一批，避免订单簿无限膨胀
         if len(self.engine.orders) > cfg.max_open_orders:

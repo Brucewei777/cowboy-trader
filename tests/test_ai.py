@@ -56,6 +56,10 @@ def test_activity_curve_is_u_shaped_and_normalized():
     assert model.activity_at(1.0) > model.activity_at(0.5)
     mean = sum(model._activity_curve) / len(model._activity_curve)
     assert abs(mean - 1.0) < 0.02
+    # 开盘/收盘前 5 分钟高度活跃，中间时段很清淡
+    assert model.activity_at(0.02) > 4 * model.activity_at(0.5)
+    assert model.activity_at(0.98) > 4 * model.activity_at(0.5)
+    assert model.activity_at(0.25) < 0.5 * model.activity_at(0.02)
 
 
 def test_decide_specs_are_valid():
@@ -217,3 +221,61 @@ def test_day_trader_trades_around_vwap():
     below = collect(model, account, engine, make_context(), n=2000)
     assert sell_ratio(above) > 0.6
     assert (1 - sell_ratio(below)) > 0.6
+
+
+def test_limit_up_reduces_participation_and_bullish_chasers_buy():
+    """涨停时整体交易 AI 大幅减少；看好后市时追高型画像仍在涨停价买入。"""
+    cfg, engine, account = make_ctx(price="7.92", open_price="7.20", persona="noise")
+    model = TradingModel(cfg)
+    assert engine.limit_up == Decimal("7.92")
+    bullish = make_context(activity=1.0, sentiment=1.0,
+                           stock_day_change_pct=10.0, stock_trend_pct=5.0,
+                           index_day_change_pct=0.5, index_trend_pct=0.2)
+    at_limit = collect(model, account, engine, bullish, n=4000)
+    cfg_n, engine_n, account_n = make_ctx(price="7.20", open_price="7.20", persona="noise")
+    normal = collect(TradingModel(cfg_n), account_n, engine_n, make_context(activity=1.0), n=4000)
+    assert len(at_limit) < 0.6 * len(normal)
+
+    cfg2, engine2, chaser = make_ctx(price="7.92", open_price="7.20",
+                                     persona="retail_lottery")
+    model2 = TradingModel(cfg2)
+    chases = [spec for spec in collect(model2, chaser, engine2, bullish, n=4000)
+              if spec.get("limit_action") == "chase_high"]
+    assert chases
+    assert all(spec["side"] == "BUY" and spec["price"] == Decimal("7.92")
+               for spec in chases)
+
+    # 市场不看好后市时，追高概率明显下降
+    bearish = make_context(activity=1.0, sentiment=-1.0,
+                           stock_day_change_pct=10.0, stock_trend_pct=5.0,
+                           index_day_change_pct=-0.5, index_trend_pct=-0.2)
+    bear_chases = [spec for spec in collect(model2, chaser, engine2, bearish, n=4000)
+                   if spec.get("limit_action") == "chase_high"]
+    assert len(bear_chases) < len(chases)
+
+
+def test_limit_down_dip_buyers_buy_at_limit():
+    """跌停时抄底型画像在跌停价买入；不抄底的画像交易减少。"""
+    cfg, engine, account = make_ctx(price="6.48", open_price="7.20", persona="retail_bottom")
+    model = TradingModel(cfg)
+    assert engine.limit_down == Decimal("6.48")
+    bearish = make_context(activity=1.0, sentiment=-1.0,
+                           stock_day_change_pct=-10.0, stock_trend_pct=-5.0,
+                           index_day_change_pct=-0.5, index_trend_pct=-0.2)
+    specs = collect(model, account, engine, bearish, n=4000)
+    dips = [spec for spec in specs if spec.get("limit_action") == "dip_buy"]
+    assert dips
+    assert all(spec["side"] == "BUY"
+               and Decimal("6.48") <= spec["price"] <= Decimal("6.51") for spec in dips)
+    assert len(dips) > 0.4 * len(specs)
+
+    # 追涨型画像不抄底：跌停时下单数明显低于平时
+    cfg2, engine2, momentum = make_ctx(price="6.48", open_price="7.20",
+                                       persona="retail_momentum")
+    model2 = TradingModel(cfg2)
+    at_limit = collect(model2, momentum, engine2, bearish, n=4000)
+    cfg_n, engine_n, momentum_n = make_ctx(price="7.20", open_price="7.20",
+                                           persona="retail_momentum")
+    normal = collect(TradingModel(cfg_n), momentum_n, engine_n,
+                     make_context(activity=1.0), n=4000)
+    assert len(at_limit) < 0.6 * len(normal)

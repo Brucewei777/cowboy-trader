@@ -46,6 +46,8 @@ class PersonaSpec:
     panic_pct: float = 8.0         # 亏损超过该百分比才可能恐慌
     lottery_sens: float = 0.0      # 彩票偏好：波动/大涨时更激进
     vwap_sens: float = 0.0         # 日内短线投机：相对当日 VWAP 的敏感度（负=低于均价买、高于均价卖）
+    chase_high_sens: float = 0.0   # 涨停追高倾向：看好后市时，是否愿意在涨停价继续买入
+    dip_buy_sens: float = 0.0      # 跌停抄底倾向：跌停时是否愿意在跌停价买入
 
 
 DEFAULT_PERSONAS = (
@@ -56,7 +58,7 @@ DEFAULT_PERSONAS = (
                 cancel_p=0.08, chase_p=0.30, max_orders=3,
                 attention_sens=0.6, profit_take_pct=3.0, disposition_sens=1.2,
                 loss_hold_sens=0.3, avg_down_sens=0.0, panic_sens=0.4,
-                panic_pct=5.0, lottery_sens=0.3),
+                panic_pct=5.0, lottery_sens=0.3, chase_high_sens=0.8, dip_buy_sens=0.0),
     # 处置效应：赚一点就卖、亏了死扛（卖盈持亏），交易频率中等
     PersonaSpec("retail_disposition", activity=0.18, index_sens=0.2, stock_sens=0.3,
                 sentiment_sens=0.3, reversion_sens=-0.2, bias=0.0, size_mult=0.8,
@@ -64,7 +66,7 @@ DEFAULT_PERSONAS = (
                 cancel_p=0.10, chase_p=0.20, max_orders=3,
                 attention_sens=0.3, profit_take_pct=2.0, disposition_sens=2.0,
                 loss_hold_sens=1.5, avg_down_sens=0.2, panic_sens=0.3,
-                panic_pct=8.0, lottery_sens=0.1),
+                panic_pct=8.0, lottery_sens=0.1, chase_high_sens=0.1, dip_buy_sens=0.2),
     # 彩票型/赌博型：偏好高波动、追大涨、频繁小额、亏了也敢扛
     PersonaSpec("retail_lottery", activity=0.16, index_sens=0.15, stock_sens=0.4,
                 sentiment_sens=0.3, reversion_sens=0.15, bias=0.10, size_mult=0.6,
@@ -72,7 +74,7 @@ DEFAULT_PERSONAS = (
                 cancel_p=0.12, chase_p=0.35, max_orders=3,
                 attention_sens=0.8, profit_take_pct=8.0, disposition_sens=0.5,
                 loss_hold_sens=0.9, avg_down_sens=0.3, panic_sens=0.8,
-                panic_pct=10.0, lottery_sens=1.0),
+                panic_pct=10.0, lottery_sens=1.0, chase_high_sens=1.0, dip_buy_sens=0.3),
     # 羊群/消息型：跟着大盘和情绪走，牛市追买、跌时恐慌卖
     PersonaSpec("retail_herd", activity=0.16, index_sens=0.5, stock_sens=0.4,
                 sentiment_sens=0.5, reversion_sens=0.2, bias=0.0, size_mult=0.8,
@@ -80,7 +82,7 @@ DEFAULT_PERSONAS = (
                 cancel_p=0.08, chase_p=0.25, max_orders=3,
                 attention_sens=0.6, profit_take_pct=3.0, disposition_sens=0.8,
                 loss_hold_sens=0.2, avg_down_sens=0.0, panic_sens=1.2,
-                panic_pct=4.0, lottery_sens=0.2),
+                panic_pct=4.0, lottery_sens=0.2, chase_high_sens=0.4, dip_buy_sens=0.1),
     # 抄底型：越跌越买、摊薄成本，反弹到成本附近就卖（也是处置效应）
     PersonaSpec("retail_bottom", activity=0.10, index_sens=-0.3, stock_sens=-0.7,
                 sentiment_sens=-0.3, reversion_sens=-1.2, bias=0.05, size_mult=1.0,
@@ -88,7 +90,7 @@ DEFAULT_PERSONAS = (
                 cancel_p=0.06, chase_p=0.10, max_orders=4,
                 attention_sens=0.2, profit_take_pct=5.0, disposition_sens=1.0,
                 loss_hold_sens=0.8, avg_down_sens=1.5, panic_sens=0.2,
-                panic_pct=12.0, lottery_sens=0.2),
+                panic_pct=12.0, lottery_sens=0.2, chase_high_sens=0.0, dip_buy_sens=1.0),
     # 短线反转/逆势型：涨了卖、跌了买（短周期逆势，不等同于日内 VWAP 短线客）
     PersonaSpec("retail_contrarian", activity=0.16, index_sens=-0.7, stock_sens=-0.6,
                 sentiment_sens=-0.5, reversion_sens=-1.0, bias=0.0, size_mult=0.8,
@@ -96,7 +98,7 @@ DEFAULT_PERSONAS = (
                 cancel_p=0.10, chase_p=0.25, max_orders=3,
                 attention_sens=0.5, profit_take_pct=3.0, disposition_sens=1.0,
                 loss_hold_sens=0.5, avg_down_sens=0.6, panic_sens=0.4,
-                panic_pct=8.0, lottery_sens=0.1, vwap_sens=0.0),
+                panic_pct=8.0, lottery_sens=0.1, vwap_sens=0.0, chase_high_sens=0.0, dip_buy_sens=0.7),
     # 价值型：低频、大单、偏逆向（相对慢速参考价低买高卖），不追涨
     PersonaSpec("value", activity=0.05, index_sens=-0.2, stock_sens=-0.5,
                 sentiment_sens=-0.3, reversion_sens=-1.2, bias=0.05, size_mult=1.5,
@@ -104,7 +106,7 @@ DEFAULT_PERSONAS = (
                 cancel_p=0.05, chase_p=0.05, max_orders=4,
                 attention_sens=0.1, profit_take_pct=10.0, disposition_sens=0.4,
                 loss_hold_sens=0.8, avg_down_sens=1.0, panic_sens=0.1,
-                panic_pct=12.0, lottery_sens=0.0, vwap_sens=0.0),
+                panic_pct=12.0, lottery_sens=0.0, vwap_sens=0.0, chase_high_sens=0.05, dip_buy_sens=0.8),
     # 纯噪声：不看任何信号
     PersonaSpec("noise", activity=0.20, index_sens=0.0, stock_sens=0.0,
                 sentiment_sens=0.0, reversion_sens=0.0, bias=0.0, size_mult=0.5,
@@ -112,7 +114,7 @@ DEFAULT_PERSONAS = (
                 cancel_p=0.04, chase_p=0.02, max_orders=2,
                 attention_sens=0.1, profit_take_pct=5.0, disposition_sens=0.3,
                 loss_hold_sens=0.3, avg_down_sens=0.1, panic_sens=0.3,
-                panic_pct=10.0, lottery_sens=0.3),
+                panic_pct=10.0, lottery_sens=0.3, chase_high_sens=0.15, dip_buy_sens=0.15),
     # 日内短线投机客：围绕「当日成交量加权均价 VWAP」低买高卖，高频小单、快进快出。
     # 这是唯一一类把「当日均价」当参考价的画像——均价回归来自这类参与者的订单，不是全局规则。
     PersonaSpec("day_trader", activity=0.34, index_sens=0.1, stock_sens=0.3,
@@ -121,7 +123,7 @@ DEFAULT_PERSONAS = (
                 cancel_p=0.16, chase_p=0.45, max_orders=3,
                 attention_sens=0.8, profit_take_pct=2.0, disposition_sens=0.6,
                 loss_hold_sens=0.2, avg_down_sens=0.0, panic_sens=0.4,
-                panic_pct=6.0, lottery_sens=0.5, vwap_sens=-1.8),
+                panic_pct=6.0, lottery_sens=0.5, vwap_sens=-1.8, chase_high_sens=0.1, dip_buy_sens=0.6),
     # 机构：低频、大单、相对理性（也会追动量，但不受处置效应/彩票偏好支配）
     PersonaSpec("institution", activity=0.05, index_sens=0.6, stock_sens=0.5,
                 sentiment_sens=0.4, reversion_sens=0.2, bias=0.0, size_mult=2.0,
@@ -129,7 +131,7 @@ DEFAULT_PERSONAS = (
                 cancel_p=0.18, chase_p=0.45, max_orders=6,
                 attention_sens=0.1, profit_take_pct=15.0, disposition_sens=0.3,
                 loss_hold_sens=0.5, avg_down_sens=0.2, panic_sens=0.2,
-                panic_pct=8.0, lottery_sens=0.0),
+                panic_pct=8.0, lottery_sens=0.0, chase_high_sens=0.2, dip_buy_sens=0.5),
 )
 
 
@@ -211,10 +213,18 @@ class MarketConfig:
     size_pct_max: float = 0.06
     risk_weights: Tuple[float, ...] = (0.01, 0.05, 0.12, 0.35, 0.47)
 
-    # 日内活跃度 U 型曲线（开盘/收盘更活跃）
-    activity_open_boost: float = 0.9
-    activity_close_boost: float = 0.9
-    activity_tau: float = 0.12           # 曲线衰减时间常数（占全天比例）
+    # 日内活跃度：开盘 5 分钟 / 收盘前 5 分钟明显活跃，其余时段很清淡（曲线按全天均值=1 归一）
+    activity_open_boost: float = 2.2
+    activity_close_boost: float = 2.2
+    activity_mid: float = 0.20            # 中间时段的活跃度（相对高活跃时段）
+    activity_open_minutes: float = 5.0    # 开盘活跃窗口（分钟）
+    activity_close_minutes: float = 5.0   # 收盘前活跃窗口（分钟）
+
+    # 涨跌停时的 AI 行为
+    limit_up_activity: float = 0.10       # 涨停时整体成交活跃度大幅降低（普通画像约剩 10%）
+    limit_down_activity: float = 0.40     # 跌停时整体活跃度也降低（但抄底盘会额外参与）
+    limit_chase_prob: float = 0.10        # 涨停时「看好后市」的追高概率上限 × chase_high_sens
+    limit_dip_prob: float = 0.45          # 跌停时「抄底」概率上限 × dip_buy_sens
 
     # 所有画像共有的「价格偏离开盘价」回归强度（负=均值回归，抑制单边）
     # 价格只由订单流决定：不再有「相对参考价/昨收」的全局回归项。

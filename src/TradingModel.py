@@ -58,15 +58,21 @@ class TradingModel:
 
     # ------------------------------------------------------------------ 日内活跃度
     def _build_activity_curve(self):
+        """开盘 5 分钟 / 收盘前 5 分钟高度活跃，其余时段很清淡；曲线按全天均值=1 归一。"""
         cfg = self.config
-        tau = max(1e-6, cfg.activity_tau)
+        total_minutes = max(float(cfg.trade_minutes), 1e-6)
+        open_frac = min(0.5, max(0.0, cfg.activity_open_minutes / total_minutes))
+        close_frac = min(0.5, max(0.0, cfg.activity_close_minutes / total_minutes))
         values = []
         for i in range(self.CURVE_STEPS + 1):
             x = i / self.CURVE_STEPS
-            w = (1.0
-                 + cfg.activity_open_boost * math.exp(-x / tau)
-                 + cfg.activity_close_boost * math.exp(-(1.0 - x) / tau))
-            values.append(w)
+            if x < open_frac:
+                raw = cfg.activity_open_boost
+            elif x > 1.0 - close_frac:
+                raw = cfg.activity_close_boost
+            else:
+                raw = cfg.activity_mid
+            values.append(raw)
         mean = sum(values) / len(values)
         return tuple(v / mean for v in values)
 
@@ -203,14 +209,55 @@ class TradingModel:
     def decide(self, account, engine, ctx: Optional[MarketContext] = None) -> Optional[dict]:
         persona = self._persona(account)
         ctx = ctx or MarketContext(activity=1.0)
+        signals = self._signals(account, engine, ctx)
         # 散户行为：市场越受关注（大盘/个股大波动、有消息），交易越活跃
         attention = clip(ctx.attention, 0.0, 1.0)
         act_prob = clip(persona.activity * ctx.activity
                         * (1.0 + 0.5 * persona.attention_sens * attention), 0.0, 1.0)
-        if self.rng.random() > act_prob:
-            return None
 
-        signals = self._signals(account, engine, ctx)
+        # ---- 涨跌停状态：涨停时交易 AI 大幅减少；看好后市者仍会追高；跌停时投机者抄底 ----
+        cfg = self.config
+        price_dec = engine.current_price
+        limit_up = getattr(engine, "limit_up", None)
+        limit_down = getattr(engine, "limit_down", None)
+        at_limit_up = bool(cfg.enforce_price_limit and limit_up is not None
+                           and price_dec >= limit_up)
+        at_limit_down = bool(cfg.enforce_price_limit and limit_down is not None
+                             and price_dec <= limit_down)
+        if at_limit_up:
+            # 「看好后市」：情绪 + 大盘 + 个股强度的综合；乐观时追高概率高，悲观时几乎不追
+            outlook = clip(0.6 * signals["sentiment"] + 0.5 * signals["index"]
+                           + 0.3 * signals["stock"], -1.0, 1.0)
+            bullish = 0.5 + 0.5 * math.tanh(1.5 * outlook)
+            chase_p = clip(persona.chase_high_sens * cfg.limit_chase_prob * bullish,
+                           0.0, 0.9)
+            if self.rng.random() < chase_p:
+                limit = q2(limit_up)
+                quantity = self._size(account, engine, limit, "BUY", persona, ctx)
+                if quantity <= 0:
+                    return None
+                return {"side": "BUY", "price": limit, "quantity": quantity,
+                        "aggressive": True, "limit_action": "chase_high"}
+            if self.rng.random() > act_prob * cfg.limit_up_activity:
+                return None
+        elif at_limit_down:
+            # 跌停：整体清淡，但抄底型画像会在跌停价买入（抄底/捡便宜）
+            dip_p = clip(persona.dip_buy_sens * cfg.limit_dip_prob, 0.0, 0.9)
+            if self.rng.random() < dip_p:
+                # 抄底盘愿意比跌停价高 1~3 个 tick 挂买单，尝试把价格从跌停价抬起来
+                bounce = limit_down + cfg.price_tick * self.rng.randint(1, 3)
+                limit = q2(min(limit_up, bounce))
+                quantity = self._size(account, engine, limit, "BUY", persona, ctx)
+                if quantity <= 0:
+                    return None
+                return {"side": "BUY", "price": limit, "quantity": quantity,
+                        "aggressive": True, "limit_action": "dip_buy"}
+            if self.rng.random() > act_prob * cfg.limit_down_activity:
+                return None
+        else:
+            if self.rng.random() > act_prob:
+                return None
+
         score = self._score(persona, signals)
 
         # ---- 散户行为修正：处置效应 / 亏损死扛 / 越跌越买 / 恐慌 / 彩票偏好 ----
