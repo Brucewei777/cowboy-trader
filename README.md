@@ -157,10 +157,10 @@ legacy/             V1 原代码归档；src 中原型文件说明
 并另用自签名测试证书签一份 `_signed.msix` 供旁加载。Release v1.0.0 附件：
 
 - **Store 上传包 `.msixupload`（Release，302）**：<https://github.com/Brucewei777/cowboy-trader/releases/download/v1.0.0/CowboyTrader_1.0.0.0_x64.msixupload>
-  （64,831,424 字节，SHA256 `88e89b73b9eec8a42b2e67eafcbda75e9e5bc0bae261f2bc05bbe88872d964f0`；ZIP 内含未签名 `.msix`）
+  （64,831,439 字节，SHA256 `0eea4812d096667e146557230757719498d8d156c1de8fd8763f5fc4a0d54e51`；ZIP 内含未签名 `.msix`）
   **不重定向直链（raw，HTTP 200）**：<https://raw.githubusercontent.com/Brucewei777/cowboy-trader/downloads/CowboyTrader_1.0.0.0_x64.msixupload>
 - **旁加载签名版**：<https://github.com/Brucewei777/cowboy-trader/releases/download/v1.0.0/CowboyTrader_1.0.0.0_x64_signed.msix>
-  （66,022,478 字节；签名证书 `CN=CowboyTrader Dev`，`Get-AuthenticodeSignature` 状态 `Valid`）
+  （66,022,482 字节；签名证书 `CN=CowboyTrader Dev`，`Get-AuthenticodeSignature` 状态 `Valid`）
   **不重定向直链（raw）**：<https://raw.githubusercontent.com/Brucewei777/cowboy-trader/downloads/CowboyTrader_1.0.0.0_x64_signed.msix>
 - **未签名 `.msix`**：<https://github.com/Brucewei777/cowboy-trader/releases/download/v1.0.0/CowboyTrader_1.0.0.0_x64.msix>
 - **测试证书**：<https://github.com/Brucewei777/cowboy-trader/releases/download/v1.0.0/CowboyTraderDev.cer>
@@ -169,8 +169,9 @@ legacy/             V1 原代码归档；src 中原型文件说明
 
 说明与限制（详见 [packaging/MSIX.md](packaging/MSIX.md)）：
 
-- 当前 `Identity Name="Brucewei777.CowboyTrader"`、`Publisher="CN=CowboyTrader Dev"` 是**开发占位身份**；
-  真正提交 Store 前需替换为 Partner Center 保留的 Identity/Publisher 并重新构建；`.msixupload` 内为未签名包，由 Store 重签。
+- 当前 `Identity Name="Brucewei777.CowboyTrader"`、`Publisher="CN=CowboyTrader Dev"` 是**开发占位身份**，
+  `PublisherDisplayName` 已按 Partner Center 改为 `Bruce Wei`；真正提交 Store 前需把 Identity/Publisher 也替换为
+  Partner Center「产品管理 → 产品标识」里的保留值并重新构建；`.msixupload` 内为未签名包，由 Store 重签。
 - 本机不是管理员且未开开发者模式，无法把测试证书装进**本机**受信任根，因此 `Add-AppxPackage` 本地安装**未能在本机验证成功**
   （报 `0x800B0109` 根证书不受信任）；已验包结构（MakeAppx unpack）、`.msixupload` 内容、Jsign 签名 `Valid`、
   以及包内应用/存档路径重定向（`COWBOY_SAVE_DIR=%LOCALAPPDATA%\CowboyTrader\saves`）。

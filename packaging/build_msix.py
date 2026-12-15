@@ -36,7 +36,7 @@ PACKAGING = ROOT / "packaging"
 # ---- MSIX 身份（开发/旁加载用；提交 Store 时替换成 Partner Center 保留的 Identity/Publisher）----
 IDENTITY_NAME = "Brucewei777.CowboyTrader"
 PUBLISHER = "CN=CowboyTrader Dev"
-PUBLISHER_DISPLAY = "COWBOY"
+PUBLISHER_DISPLAY = "Bruce Wei"
 DISPLAY_NAME = "COWBOY 操盘手"
 DESCRIPTION = "COWBOY 操盘手 · A 股模拟交易游戏"
 MSIX_VERSION = "1.0.0.0"

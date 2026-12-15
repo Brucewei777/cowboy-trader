@@ -7,9 +7,9 @@
 
 | 文件 | 说明 | 大小 | SHA256 |
 |---|---|---|---|
-| `CowboyTrader_1.0.0.0_x64.msixupload` | **Store 提交容器**：ZIP，内含未签名的 `CowboyTrader_1.0.0.0_x64.msix` | 64,831,424 B | `88e89b73b9eec8a42b2e67eafcbda75e9e5bc0bae261f2bc05bbe88872d964f0` |
-| `CowboyTrader_1.0.0.0_x64.msix` | 未签名 MSIX（`makeappx pack` 直接产物） | 66,022,326 B | `0d1598b12b30cb9fa02293d8f1243ad8508bd482e5bf0a5b606131e9fe67fd08` |
-| `CowboyTrader_1.0.0.0_x64_signed.msix` | 自签名测试证书（`CN=CowboyTrader Dev`）签名，供旁加载测试 | 66,022,478 B | `f582264d104f7bf391d6c0e608551055a479d3ca64bd770a792dcc34ea1da082` |
+| `CowboyTrader_1.0.0.0_x64.msixupload` | **Store 提交容器**：ZIP，内含未签名的 `CowboyTrader_1.0.0.0_x64.msix` | 64,831,439 B | `0eea4812d096667e146557230757719498d8d156c1de8fd8763f5fc4a0d54e51` |
+| `CowboyTrader_1.0.0.0_x64.msix` | 未签名 MSIX（`makeappx pack` 直接产物） | 66,022,330 B | `3c9c88dd1fa7bcd4354c094365142691a2db1d3c6acdf5510da9731572d73835` |
+| `CowboyTrader_1.0.0.0_x64_signed.msix` | 自签名测试证书（`CN=CowboyTrader Dev`）签名，供旁加载测试 | 66,022,482 B | `d94f7e42c4563f7e6e8b45026e527bb744cf5039d0faac2d67d3b2c93fc3c978` |
 | `CowboyTraderDev.cer` | 自签名测试证书公钥 | 778 B | — |
 
 Release 下载页：
@@ -41,7 +41,7 @@ VS 的「创建应用包 → Microsoft Store」最终也是：
 
 ## MSIX 清单（`AppxManifest.xml`）
 
-- Identity：`Name="Brucewei777.CowboyTrader"`，`Version="1.0.0.0"`，`ProcessorArchitecture="x64"`，`Publisher="CN=CowboyTrader Dev"`；
+- Identity：`Name="Brucewei777.CowboyTrader"`，`Version="1.0.0.0"`，`ProcessorArchitecture="x64"`，`Publisher="CN=CowboyTrader Dev"`，`PublisherDisplayName="Bruce Wei"`（已按 Partner Center 报错修正显示名；提交前还需把 Name/Publisher 换成产品标识页的值）；
 - 桌面全信任应用：`EntryPoint="Windows.FullTrustApplication"` + `<rescap:Capability Name="runFullTrust" />`；
 - 启动：`CowboyTrader.exe`（MSIX 专用启动器，启动 `python\pythonw.exe app\MainUI.py`）；
 - 图标：`Assets/` 下 `StoreLogo.png`、`Square44x44Logo.png`、`Square150x150Logo.png`、`Square310x310Logo.png`、`Wide310x150Logo.png`、`SmallTile.png`、`SplashScreen.png`（由脚本用 Pillow 生成）；
