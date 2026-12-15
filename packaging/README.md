@@ -57,19 +57,26 @@ msiexec /x dist\CowboyTrader-Setup-1.0.0-x64.msi /qn /l*v dist\uninstall.log
 
 > 注意：在受限沙箱里 `msiexec` 可能报 `0x80070005`（连不上 Windows Installer 服务），需要在正常桌面会话中安装。
 
-## 上传到 GitHub
+## 已发布（v1.0.0）
 
-本机目前无法访问 GitHub（无外网），因此仓库尚未推送、也还没有 Release URL。网络可用后：
+- 仓库：<https://github.com/Brucewei777/cowboy-trader>
+- Release：<https://github.com/Brucewei777/cowboy-trader/releases/tag/v1.0.0>
+- MSI 下载：<https://github.com/Brucewei777/cowboy-trader/releases/download/v1.0.0/CowboyTrader-Setup-1.0.0-x64.msi>
+  （59,240,448 字节，SHA256 `feabe45c6ecaef631c039c716a9dd895f368a10e44cf352d7eea98e6fa053068`，CI 构建）
+- 本次 Actions：<https://github.com/Brucewei777/cowboy-trader/actions/runs/49484755506>（success）
+
+## 以后如何发布新版本
+
+`.github/workflows/build-msi.yml` 在推送 `v*` tag 时自动构建并创建 Release：
 
 ```powershell
-# 1) 在 GitHub 新建空仓库（建议名 cowboy-trader），然后：
-git remote add origin https://github.com/<你的用户名>/<仓库名>.git
-git push -u origin master --tags      # 本地已打好 v1.0.0 tag，推送即触发构建+Release
-
-# 若 tag 不存在，则：
-git tag v1.0.0
-git push origin v1.0.0
+git push origin main
+git tag v1.0.1
+git push origin v1.0.1
 ```
+
+`workflow_dispatch` 手动触发时只上传 artifact（不创建 Release）。本地也已有 `v1.0.0` tag 与 `origin`；
+首次推送使用的是 `git push -u origin main` + `git push origin v1.0.0`。
 
 推送后 `.github/workflows/build-msi.yml` 会：
 
