@@ -16,6 +16,15 @@ Release 下载页：
 <https://github.com/Brucewei777/cowboy-trader/releases/tag/v1.0.0>
 （可直接下载上述四个附件；MSI 的直链在 README 中另有说明。）
 
+**不重定向直链（raw.githubusercontent.com，HTTP 200 无 302；实测 SHA256 与 Release 资产一致）**：
+
+- `.msixupload`：<https://raw.githubusercontent.com/Brucewei777/cowboy-trader/downloads/CowboyTrader_1.0.0.0_x64.msixupload>
+- `_signed.msix`：<https://raw.githubusercontent.com/Brucewei777/cowboy-trader/downloads/CowboyTrader_1.0.0.0_x64_signed.msix>
+- `CowboyTraderDev.cer`：<https://raw.githubusercontent.com/Brucewei777/cowboy-trader/downloads/CowboyTraderDev.cer>
+- （MSI：<https://raw.githubusercontent.com/Brucewei777/cowboy-trader/downloads/CowboyTrader-Setup-1.0.0-x64.msi>）
+- 未签名 `.msix` 仍只在 Release（302）；`.msixupload` 内已包含它。
+- 这些副本位于 `downloads` 分支（与 `main` 独立；仓库因此多约 190MB）；Release 资产链接本身固定 302 到 `release-assets.githubusercontent.com`。
+
 ## 与 Visual Studio 打包的对应关系
 
 VS 的「创建应用包 → Microsoft Store」最终也是：

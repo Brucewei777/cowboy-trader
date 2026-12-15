@@ -156,12 +156,16 @@ legacy/             V1 原代码归档；src 中原型文件说明
 模仿 Visual Studio 的 Store 打包流程：`MakeAppx pack` → 生成未签名 `.msix` → 打成 `.msixupload`（ZIP 容器），
 并另用自签名测试证书签一份 `_signed.msix` 供旁加载。Release v1.0.0 附件：
 
-- **Store 上传包 `.msixupload`**：<https://github.com/Brucewei777/cowboy-trader/releases/download/v1.0.0/CowboyTrader_1.0.0.0_x64.msixupload>
+- **Store 上传包 `.msixupload`（Release，302）**：<https://github.com/Brucewei777/cowboy-trader/releases/download/v1.0.0/CowboyTrader_1.0.0.0_x64.msixupload>
   （64,831,424 字节，SHA256 `88e89b73b9eec8a42b2e67eafcbda75e9e5bc0bae261f2bc05bbe88872d964f0`；ZIP 内含未签名 `.msix`）
+  **不重定向直链（raw，HTTP 200）**：<https://raw.githubusercontent.com/Brucewei777/cowboy-trader/downloads/CowboyTrader_1.0.0.0_x64.msixupload>
 - **旁加载签名版**：<https://github.com/Brucewei777/cowboy-trader/releases/download/v1.0.0/CowboyTrader_1.0.0.0_x64_signed.msix>
   （66,022,478 字节；签名证书 `CN=CowboyTrader Dev`，`Get-AuthenticodeSignature` 状态 `Valid`）
+  **不重定向直链（raw）**：<https://raw.githubusercontent.com/Brucewei777/cowboy-trader/downloads/CowboyTrader_1.0.0.0_x64_signed.msix>
 - **未签名 `.msix`**：<https://github.com/Brucewei777/cowboy-trader/releases/download/v1.0.0/CowboyTrader_1.0.0.0_x64.msix>
 - **测试证书**：<https://github.com/Brucewei777/cowboy-trader/releases/download/v1.0.0/CowboyTraderDev.cer>
+  （raw：<https://raw.githubusercontent.com/Brucewei777/cowboy-trader/downloads/CowboyTraderDev.cer>）
+- raw 直链已实测：`HEAD` 200、无 302，完整下载 MSI/`.msixupload`/`_signed.msix` 的 SHA256 均与 Release 资产一致。
 
 说明与限制（详见 [packaging/MSIX.md](packaging/MSIX.md)）：
 
