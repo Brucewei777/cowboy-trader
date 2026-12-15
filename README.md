@@ -11,9 +11,9 @@
 
 ## MSIX / .msixupload
 
-- Store 上传包：CowboyTrader_1.0.0.0_x64.msixupload（64,831,424 字节，SHA256 88e89b73b9eec8a42b2e67eafcbda75e9e5bc0bae261f2bc05bbe88872d964f0）
+- Store 上传包：CowboyTrader_1.0.0.0_x64.msixupload（64,831,439 字节，SHA256 0eea4812d096667e146557230757719498d8d156c1de8fd8763f5fc4a0d54e51）
   https://raw.githubusercontent.com/Brucewei777/cowboy-trader/downloads/CowboyTrader_1.0.0.0_x64.msixupload
-- 旁加载签名版：CowboyTrader_1.0.0.0_x64_signed.msix（66,022,478 字节，SHA256 f582264d104f7bf391d6c0e608551055a479d3ca64bd770a792dcc34ea1da082）
+- 旁加载签名版：CowboyTrader_1.0.0.0_x64_signed.msix（66,022,482 字节，SHA256 d94f7e42c4563f7e6e8b45026e527bb744cf5039d0faac2d67d3b2c93fc3c978）
   https://raw.githubusercontent.com/Brucewei777/cowboy-trader/downloads/CowboyTrader_1.0.0.0_x64_signed.msix
 - 测试证书：CowboyTraderDev.cer
   https://raw.githubusercontent.com/Brucewei777/cowboy-trader/downloads/CowboyTraderDev.cer
