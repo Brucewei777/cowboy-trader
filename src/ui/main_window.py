@@ -60,11 +60,16 @@ class StockTraderUI(QMainWindow):
                                + self.config.master_stocks * self.config.open_price)
         self.refresh_cost_ms = 0.0
         self._message = "就绪"
+        self.day_active = False          # 当天是否已点「开始交易」；未开始前禁止下单
+        self.game_over = False
+        self.buy_action = None
+        self.sell_action = None
         self.orders_dialog: OrdersDialog | None = None
         self.trades_dialog: TradesDialog | None = None
 
         self._new_game()
         self._build_ui()
+        self._set_trading_active(False)
         self._refresh_all()
 
     # ------------------------------------------------------------------ 初始化
@@ -143,8 +148,8 @@ class StockTraderUI(QMainWindow):
         self._add_menu_action(file_menu, "退出(&X)", self.close, "Ctrl+Q")
 
         trade_menu = menu_bar.addMenu("交易(&T)")
-        self._add_menu_action(trade_menu, "买入(&B)", self._buy_from_ticket, "F1")
-        self._add_menu_action(trade_menu, "卖出(&S)", self._sell_from_ticket, "F2")
+        self.buy_action = self._add_menu_action(trade_menu, "买入(&B)", self._buy_from_ticket, "F1")
+        self.sell_action = self._add_menu_action(trade_menu, "卖出(&S)", self._sell_from_ticket, "F2")
         trade_menu.addSeparator()
         self._add_menu_action(trade_menu, "全部撤单", self._cancel_all_orders)
         trade_menu.addSeparator()
@@ -481,7 +486,22 @@ class StockTraderUI(QMainWindow):
             self.message_label.setText(text)
 
     # ------------------------------------------------------------------ 交易
+    def _set_trading_active(self, active: bool) -> None:
+        """当天未点「开始交易」/已收盘/游戏结束时，禁止下单（按钮、菜单、快捷键都禁用）。"""
+        self.day_active = bool(active)
+        self.ticket.set_actions_enabled(self.day_active)
+        if self.buy_action is not None:
+            self.buy_action.setEnabled(self.day_active)
+        if self.sell_action is not None:
+            self.sell_action.setEnabled(self.day_active)
+        if self.day_active:
+            self.ticket.set_feedback("")
+        else:
+            self.ticket.set_feedback("点击「开始交易」后才能下单", theme.GOLD)
+
     def _toggle_trading(self) -> None:
+        if self.game_over:
+            return
         if self.running:
             self.elapsed += datetime.now() - self.start_time
             self.start_time = None
@@ -494,6 +514,7 @@ class StockTraderUI(QMainWindow):
         if self.start_time is None and self.elapsed.total_seconds() <= 0:
             self.market.engine.initialize_data()
             self.day_start_equity = self._equity()
+            self._set_trading_active(True)
             self._msg("开盘，开始交易")
         else:
             self._msg("继续交易")
@@ -544,6 +565,7 @@ class StockTraderUI(QMainWindow):
         self.start_time = None
         self.elapsed = timedelta(0)
         self.start_button.setText("开始交易")
+        self._set_trading_active(False)
         self.day_start_equity = self._equity()
         self._refresh_all()
 
@@ -552,6 +574,9 @@ class StockTraderUI(QMainWindow):
         price = self.market.engine.current_price
         total = master.get_portfolio_value(price)
         total_return = (total - self.initial_equity) / self.initial_equity * 100
+        self.game_over = True
+        self._set_trading_active(False)
+        self.ticket.set_feedback("本局已结束，可读取存档重新开始", theme.GOLD)
         QMessageBox.information(
             self, "游戏结束",
             f"共完成 {len(self.market.date_array)} 个交易日\n"
@@ -579,6 +604,8 @@ class StockTraderUI(QMainWindow):
             self.ticket.set_feedback(text, theme.GOLD)
             return False
 
+        if not self.day_active:
+            return reject("请先点击「开始交易」")
         if engine is None:
             return reject("行情未就绪")
         if self.config.enforce_price_limit and (
@@ -626,6 +653,10 @@ class StockTraderUI(QMainWindow):
         return True
 
     def _buy_from_ticket(self) -> None:
+        if not self.day_active:
+            self.ticket.set_feedback("请先点击「开始交易」", theme.GOLD)
+            self._msg("请先点击「开始交易」")
+            return
         price, lots = self.ticket._parse()
         if price is None:
             self.ticket.set_feedback("请输入有效的价格和数量（手）", theme.GOLD)
@@ -634,6 +665,10 @@ class StockTraderUI(QMainWindow):
         self.ticket.buy_clicked.emit(price, lots)
 
     def _sell_from_ticket(self) -> None:
+        if not self.day_active:
+            self.ticket.set_feedback("请先点击「开始交易」", theme.GOLD)
+            self._msg("请先点击「开始交易」")
+            return
         price, lots = self.ticket._parse()
         if price is None:
             self.ticket.set_feedback("请输入有效的价格和数量（手）", theme.GOLD)
@@ -642,12 +677,18 @@ class StockTraderUI(QMainWindow):
         self.ticket.sell_clicked.emit(price, lots)
 
     def _on_cancel_order(self, order_id: str) -> None:
+        if not self.day_active:
+            self._msg("请先点击「开始交易」")
+            return
         if self.market.engine and self.market.engine.cancel_order(order_id):
             self._msg(f"已撤单 {order_id}")
             self._refresh_all()
 
     def _cancel_all_orders(self) -> None:
         if self.market.engine is None:
+            return
+        if not self.day_active:
+            self._msg("请先点击「开始交易」")
             return
         master_id = str(self.market.master_account.user_id)
         orders = list(self.market.engine.open_orders_for(master_id))
@@ -715,11 +756,13 @@ class StockTraderUI(QMainWindow):
         self.elapsed = timedelta(0)
         self.running = False
         self.timer.stop()
+        self.game_over = False
         self.start_button.setText("开始交易")
         self.start_button.setEnabled(True)
+        self._set_trading_active(False)
         self.day_start_equity = self._equity()
         self._refresh_all()
-        self._msg("存档已读取")
+        self._msg("存档已读取，请点击「开始交易」")
 
     def closeEvent(self, event):
         try:

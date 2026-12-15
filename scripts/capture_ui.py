@@ -29,7 +29,7 @@ import MainUI  # noqa: E402
 
 
 def main() -> int:
-    out_png = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs" / "ui_v18.png"
+    out_png = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs" / "ui_v19.png"
     window = MainUI.StockTraderUI()
     window.resize(1520, 1020)
     window.show()
@@ -44,8 +44,24 @@ def main() -> int:
           "| 天数:", window.day_label.text())
     print("刷新耗时: %.1f ms" % window.refresh_cost_ms)
 
+    # 未开始交易前不能下单
+    cash_before = window.market.master_account.cash
+    window.ticket.price_edit.setText(f"{float(engine.current_price):.2f}")
+    window.ticket.amount_edit.setText("10")
+    window._on_buy(float(engine.current_price), 10)
+    print("\n== 未开始交易 ==")
+    print("买入被拒:", window.message_label.text(),
+          "| 反馈:", window.ticket.feedback_label.text(),
+          "| 现金未变:", window.market.master_account.cash == cash_before,
+          "| 买/卖按钮可用:", window.ticket.buy_button.isEnabled(), window.ticket.sell_button.isEnabled(),
+          "| 菜单买入可用:", window.buy_action.isEnabled())
+    window.ticket.buy_button.click()
+    print("点击买入按钮后反馈:", window.ticket.feedback_label.text())
+
     # 开始交易并推进 60 个 tick，同时验证「每 10 个 tick 才形成一个固定点」
     window._toggle_trading()
+    print("开始后买/卖按钮可用:", window.ticket.buy_button.isEnabled(),
+          window.ticket.sell_button.isEnabled(), "| 菜单买入可用:", window.buy_action.isEnabled())
     for tick in range(1, 61):
         window.market.run_market()
         window._refresh_all()
@@ -129,6 +145,8 @@ def main() -> int:
     print("存档:", window.message_label.text())
     window._load_game()
     print("读档:", window.message_label.text(), "| 天数:", window.day_label.text())
+    window._on_buy(float(window.market.engine.current_price), 10)
+    print("读档后未开始交易买入:", window.message_label.text())
 
     # 读档后继续交易，并测试「把价格拉高后 AI 报价是否围绕新价位」
     window._toggle_trading()

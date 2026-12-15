@@ -103,12 +103,14 @@ QPushButton#buyButton {{
 }}
 QPushButton#buyButton:hover {{ background-color: #FF5C70; }}
 QPushButton#buyButton:pressed {{ background-color: #C7354A; }}
+QPushButton#buyButton:disabled {{ background-color: #3A2027; color: #8A8A8A; }}
 QPushButton#sellButton {{
     background-color: {DOWN}; border: none; color: #04120C;
     font-weight: 700; padding: 6px 12px;
 }}
 QPushButton#sellButton:hover {{ background-color: #26E09A; }}
 QPushButton#sellButton:pressed {{ background-color: #08A66A; }}
+QPushButton#sellButton:disabled {{ background-color: #173A2C; color: #7F8C86; }}
 QPushButton#primaryButton {{
     background-color: {ACCENT}; border: none; color: #06121F;
     font-weight: 700; padding: 6px 16px;

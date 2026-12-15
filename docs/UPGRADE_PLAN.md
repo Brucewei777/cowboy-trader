@@ -341,6 +341,17 @@ scripts/
       引擎新增 `bucket_amounts` 按 10 tick 聚合成交额，UI 计算累计 VWAP 曲线；大盘仍在顶部栏
 - [x] 测试 58 全绿（分时聚合测试增加 bucket_amounts 断言）；截图 docs/ui_v18.png
 - [x] 文档：docs/UI.md 第 10 节、README、UPGRADE_PLAN
+
+**V3.18 修复未开始交易即可下单**
+- [x] 新增 `day_active` / `game_over` 状态；`_set_trading_active(active)` 统一管理：
+      交易卡片买入/卖出按钮、`交易→买入/卖出` 菜单（F1/F2）在未开始/收盘后/读档后/游戏结束时禁用
+- [x] `_do_trade`、`_buy_from_ticket`、`_sell_from_ticket`、`_on_cancel_order`、`_cancel_all_orders` 均检查
+      `day_active`，未开始时拒绝并提示「请先点击『开始交易』」
+- [x] 点「开始交易」（或 Space）后才解锁；暂停（running=False 但已开始）仍允许挂单/撤单；
+      读档后同样回到「未开始」状态，需要点开始；游戏结束后 Space 不再能重开
+- [x] 交易卡片在未开始时显示提示「点击『开始交易』后才能下单」；禁用按钮新增灰色样式
+- [x] 冒烟验证：未开始时买入被拒、现金未变、按钮/菜单均禁用；开始后恢复；换日与读档后再次锁定
+- [x] 测试 58 全绿；截图 docs/ui_v19.png
 - [x] 每日涨跌停：以**昨收** ±10% 计算（四舍五入到分），引擎强制校验，玩家/AI 超价拒单
 - [x] 界面顶部显示涨停/跌停价，触及边界高亮；玩家超价下单提示区间
 - [x] AI 参考价改为 EMA 跟随最新成交价（`reference_ema_alpha`），不再固定开盘价

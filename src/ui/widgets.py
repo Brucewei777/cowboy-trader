@@ -412,6 +412,11 @@ class TradeTicket(Card):
         self.feedback_label.setText(text)
         self.feedback_label.setStyleSheet(f"color: {color or theme.TEXT_MUTED};")
 
+    def set_actions_enabled(self, enabled: bool) -> None:
+        """未开始交易/已收盘时禁用买入、卖出按钮。"""
+        self.buy_button.setEnabled(bool(enabled))
+        self.sell_button.setEnabled(bool(enabled))
+
     def _step_price(self, direction: int) -> None:
         try:
             value = float(self.price_edit.text() or self._last_price)
