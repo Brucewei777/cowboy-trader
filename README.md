@@ -133,9 +133,12 @@ legacy/             V1 原代码归档；src 中原型文件说明
 **已发布到 GitHub**：仓库 [Brucewei777/cowboy-trader](https://github.com/Brucewei777/cowboy-trader)
 
 - Release 页面：<https://github.com/Brucewei777/cowboy-trader/releases/tag/v1.0.0>
-- **MSI 直接下载**：<https://github.com/Brucewei777/cowboy-trader/releases/download/v1.0.0/CowboyTrader-Setup-1.0.0-x64.msi>
+- **MSI 直接下载（Release，302 跳转）**：<https://github.com/Brucewei777/cowboy-trader/releases/download/v1.0.0/CowboyTrader-Setup-1.0.0-x64.msi>
   （59,240,448 字节，SHA256 `feabe45c6ecaef631c039c716a9dd895f368a10e44cf352d7eea98e6fa053068`；
   由 GitHub Actions 在 `v1.0.0` tag 上自动构建）
+- **不重定向直链（raw，HTTP 200）**：<https://raw.githubusercontent.com/Brucewei777/cowboy-trader/downloads/CowboyTrader-Setup-1.0.0-x64.msi>
+  （同一个 CI 版 MSI，放在独立分支 `downloads`；实测无 302、Content-Type `application/octet-stream`、SHA256 与 Release 资产一致。
+  Release 下载地址本身固定会 302 到 `release-assets.githubusercontent.com`，raw 直链没有跳转；代价是仓库多约 59MB）
 - 已验证：公开下载成功（HTTP 200）；安装退出码 0；`%LOCALAPPDATA%\CowboyTrader` 与开始菜单/桌面快捷方式正常；
   安装后应用可启动；卸载退出码 0（运行后生成的 `__pycache__`/存档会保留，属正常现象）。
 - 本地也保留了一份本机构建：`dist\CowboyTrader-Setup-1.0.0-x64.msi`（58.9 MB，SHA256 `0FA8D3EC8E4432AE1FFF6459145A3EC23E96E3DC3454EF89F5DFC912F5741661`；

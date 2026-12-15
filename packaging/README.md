@@ -62,7 +62,9 @@ msiexec /x dist\CowboyTrader-Setup-1.0.0-x64.msi /qn /l*v dist\uninstall.log
 - 仓库：<https://github.com/Brucewei777/cowboy-trader>
 - Release：<https://github.com/Brucewei777/cowboy-trader/releases/tag/v1.0.0>
 - MSI 下载：<https://github.com/Brucewei777/cowboy-trader/releases/download/v1.0.0/CowboyTrader-Setup-1.0.0-x64.msi>
-  （59,240,448 字节，SHA256 `feabe45c6ecaef631c039c716a9dd895f368a10e44cf352d7eea98e6fa053068`，CI 构建）
+  （59,240,448 字节，SHA256 `feabe45c6ecaef631c039c716a9dd895f368a10e44cf352d7eea98e6fa053068`，CI 构建；Release 地址会 302 跳转）
+- **不重定向直链（raw）**：<https://raw.githubusercontent.com/Brucewei777/cowboy-trader/downloads/CowboyTrader-Setup-1.0.0-x64.msi>
+  （同一 MSI 副本放在 `downloads` 分支，实测 HTTP 200 无跳转；分支通过 `git push origin downloads` 维护）
 - 本次 Actions：<https://github.com/Brucewei777/cowboy-trader/actions/runs/49484755506>（success）
 
 ## 以后如何发布新版本
