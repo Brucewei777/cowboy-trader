@@ -134,7 +134,7 @@ legacy/             V1 原代码归档；src 中原型文件说明
 
 ```
 dist\CowboyTrader-Setup-1.0.0-x64.msi    58.9 MB
-SHA256 16D05E3F118DFE085FD17DEE4014B949E43CBCECB75F080A567EC54E71BAFE45
+SHA256 0FA8D3EC8E4432AE1FFF6459145A3EC23E96E3DC3454EF89F5DFC912F5741661
 ```
 
 - 双击安装（当前用户安装，无需管理员权限，安装到 `%LOCALAPPDATA%\CowboyTrader`），
@@ -145,13 +145,11 @@ SHA256 16D05E3F118DFE085FD17DEE4014B949E43CBCECB75F080A567EC54E71BAFE45
 
 **GitHub 发布**：`.github/workflows/build-msi.yml` 会在推送 `v*` tag 时自动构建 MSI 并创建 Release；
 当前环境无法访问 GitHub 且无远端仓库/凭据，因此**尚未推送，也没有可用的 GitHub 下载 URL**。
-网络可用后执行：
+网络可用后执行（本地已经打好 `v1.0.0` tag）：
 
 ```powershell
 git remote add origin https://github.com/<你的用户名>/<仓库名>.git
-git push -u origin master
-git tag v1.0.0
-git push origin v1.0.0
+git push -u origin master --tags
 ```
 
 之后的下载链接形如

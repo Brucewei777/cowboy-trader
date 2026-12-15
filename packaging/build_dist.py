@@ -62,13 +62,16 @@ def build(python_home: Path, site_packages: Path, out: Path, csc: Path) -> None:
     sp_dir.mkdir(parents=True, exist_ok=True)
 
     print("[1/5] Python runtime")
-    for name in ("python.exe", "pythonw.exe", "python3.dll", "python313.dll",
+    for name in ("python.exe", "pythonw.exe", "python3.dll",
                  "vcruntime140.dll", "vcruntime140_1.dll"):
         src = python_home / name
         if src.exists():
             shutil.copy2(src, py_dir / name)
         else:
             print(f"  [warn] missing {src}")
+    # python3XX.dll：本地是 python313.dll，CI（Python 3.12）是 python312.dll
+    for dll in sorted(python_home.glob("python3*.dll")):
+        shutil.copy2(dll, py_dir / dll.name)
     copy_tree(python_home / "DLLs", py_dir / "DLLs")
     copy_tree(python_home / "Lib", py_dir / "Lib", ignore=LIB_IGNORE)
     # 确保 Lib/site-packages 存在且只含我们复制的包

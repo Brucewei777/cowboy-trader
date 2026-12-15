@@ -64,9 +64,9 @@ msiexec /x dist\CowboyTrader-Setup-1.0.0-x64.msi /qn /l*v dist\uninstall.log
 ```powershell
 # 1) 在 GitHub 新建空仓库（建议名 cowboy-trader），然后：
 git remote add origin https://github.com/<你的用户名>/<仓库名>.git
-git push -u origin master
+git push -u origin master --tags      # 本地已打好 v1.0.0 tag，推送即触发构建+Release
 
-# 2) 打 tag 触发自动构建 + Release
+# 若 tag 不存在，则：
 git tag v1.0.0
 git push origin v1.0.0
 ```
