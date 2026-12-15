@@ -53,7 +53,8 @@ def copy_tree(src: Path, dst: Path, ignore=None) -> None:
     shutil.copytree(src, dst, ignore=ignore, dirs_exist_ok=True)
 
 
-def build(python_home: Path, site_packages: Path, out: Path, csc: Path) -> None:
+def build(python_home: Path, site_packages: Path, out: Path, csc: Path,
+          launcher: Path = LAUNCHER) -> None:
     if out.exists():
         shutil.rmtree(out)
     py_dir = out / "python"
@@ -121,7 +122,7 @@ def build(python_home: Path, site_packages: Path, out: Path, csc: Path) -> None:
     else:
         exe = out / "CowboyTrader.exe"
         cmd = [str(csc), "/nologo", "/target:winexe",
-               "/r:System.Windows.Forms.dll", f"/out:{exe}", str(LAUNCHER)]
+               "/r:System.Windows.Forms.dll", f"/out:{exe}", str(launcher)]
         subprocess.run(cmd, check=True)
     total = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
     count = sum(1 for p in out.rglob("*") if p.is_file())
@@ -134,10 +135,12 @@ def main() -> int:
     parser.add_argument("--site-packages", default=None)
     parser.add_argument("--out", default=str(ROOT / "dist" / "CowboyTrader"))
     parser.add_argument("--csc", default=str(DEFAULT_CSC))
+    parser.add_argument("--launcher", default=str(LAUNCHER))
     args = parser.parse_args()
     site_packages = Path(args.site_packages) if args.site_packages else Path(
         [p for p in sys.path if p.endswith("site-packages")][0])
-    build(Path(args.python_home), site_packages, Path(args.out), Path(args.csc))
+    build(Path(args.python_home), site_packages, Path(args.out), Path(args.csc),
+          Path(args.launcher))
     return 0
 
 

@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -276,9 +277,11 @@ class MarketConfig:
 
     # ---------- 数据文件 ----------
     history_file: str = "original_data.pkl"
-    # 存档放在项目根目录的 saves/ 下（src 目录在某些机器上没有新建文件权限）
+    # 存档：默认在项目根目录 saves/；MSIX 等只读安装目录通过 COWBOY_SAVE_DIR 指定用户可写目录
     save_file: str = field(default_factory=lambda: str(
-        Path(__file__).resolve().parent.parent / "saves" / "cowboy_save.pkl"))
+        (Path(os.environ["COWBOY_SAVE_DIR"]) if os.environ.get("COWBOY_SAVE_DIR")
+         else Path(__file__).resolve().parent.parent / "saves")
+        / "cowboy_save.pkl"))
 
     # ---------- 随机种子 ----------
     seed: int = 20261214

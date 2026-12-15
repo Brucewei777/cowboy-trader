@@ -102,6 +102,15 @@ gh release create v1.0.0 dist\CowboyTrader-Setup-1.0.0-x64.msi `
 
 （`gh` 需要先 `gh auth login`。没有 `gh` 时可在 GitHub 网页上 New release 并拖入 MSI。）
 
+## MSIX / .msixupload
+
+MSIX / Store 上传包的构建、产物、签名、身份替换与本地安装说明见 [MSIX.md](MSIX.md)。
+
+```powershell
+.venv\Scripts\python.exe packaging\fetch_msix_tools.py   # MakeAppx + Jsign（不提交）
+.venv\Scripts\python.exe packaging\build_msix.py         # dist\CowboyTrader_1.0.0.0_x64*.msix / .msixupload
+```
+
 ## 版本号
 
 `packaging/build_msi.py` 顶部 `VERSION = "1.0.0"` 与工作流里校验的文件名固定为这个版本；

@@ -10,6 +10,7 @@ tests/_tmp_*
 venv/
 build/
 dist/
+packaging/tools/
 out/
 htmlcov/
 .coverage

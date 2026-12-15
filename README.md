@@ -151,6 +151,30 @@ legacy/             V1 原代码归档；src 中原型文件说明
   （本次 workflow run 成功：<https://github.com/Brucewei777/cowboy-trader/actions/runs/49484755506>）；
   以后更新代码后推送 `main`、再打新 tag（如 `v1.0.1`）即可生成新 Release。
 
+## MSIX / .msixupload（模仿 Visual Studio「Create App Packages」）
+
+模仿 Visual Studio 的 Store 打包流程：`MakeAppx pack` → 生成未签名 `.msix` → 打成 `.msixupload`（ZIP 容器），
+并另用自签名测试证书签一份 `_signed.msix` 供旁加载。Release v1.0.0 附件：
+
+- **Store 上传包 `.msixupload`**：<https://github.com/Brucewei777/cowboy-trader/releases/download/v1.0.0/CowboyTrader_1.0.0.0_x64.msixupload>
+  （64,831,424 字节，SHA256 `88e89b73b9eec8a42b2e67eafcbda75e9e5bc0bae261f2bc05bbe88872d964f0`；ZIP 内含未签名 `.msix`）
+- **旁加载签名版**：<https://github.com/Brucewei777/cowboy-trader/releases/download/v1.0.0/CowboyTrader_1.0.0.0_x64_signed.msix>
+  （66,022,478 字节；签名证书 `CN=CowboyTrader Dev`，`Get-AuthenticodeSignature` 状态 `Valid`）
+- **未签名 `.msix`**：<https://github.com/Brucewei777/cowboy-trader/releases/download/v1.0.0/CowboyTrader_1.0.0.0_x64.msix>
+- **测试证书**：<https://github.com/Brucewei777/cowboy-trader/releases/download/v1.0.0/CowboyTraderDev.cer>
+
+说明与限制（详见 [packaging/MSIX.md](packaging/MSIX.md)）：
+
+- 当前 `Identity Name="Brucewei777.CowboyTrader"`、`Publisher="CN=CowboyTrader Dev"` 是**开发占位身份**；
+  真正提交 Store 前需替换为 Partner Center 保留的 Identity/Publisher 并重新构建；`.msixupload` 内为未签名包，由 Store 重签。
+- 本机不是管理员且未开开发者模式，无法把测试证书装进**本机**受信任根，因此 `Add-AppxPackage` 本地安装**未能在本机验证成功**
+  （报 `0x800B0109` 根证书不受信任）；已验包结构（MakeAppx unpack）、`.msixupload` 内容、Jsign 签名 `Valid`、
+  以及包内应用/存档路径重定向（`COWBOY_SAVE_DIR=%LOCALAPPDATA%\CowboyTrader\saves`）。
+  本地安装请先把 `CowboyTraderDev.cer` 装到本机受信任根（管理员），再双击 `_signed.msix`。
+- MSIX 的安装目录只读，存档写 `%LOCALAPPDATA%\CowboyTrader\saves`（MSI 仍写安装目录 `saves\`）；MSIX 不创建桌面快捷方式，
+  由开始菜单磁贴启动；卸载走 设置 → 应用。
+- 重新生成：`packaging/fetch_msix_tools.py`（下载 MakeAppx + Jsign）→ `packaging/build_msix.py`（需要 Java）。
+
 ## 环境说明
 
 项目原本依赖 IntelliJ 里指向另一个项目（`VedioGen/modules/.venv`）的解释器。
