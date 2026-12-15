@@ -128,6 +128,35 @@ legacy/             V1 原代码归档；src 中原型文件说明
   下方**每 10 个 tick 形成一根固定成交量柱**（只画走完的 10 tick，不画未完成段的临时柱子），
   未交易的未来时段用淡色遮罩区分。详见 [docs/UI.md](docs/UI.md)。
 
+## 安装包（Windows x64 MSI）
+
+已在本机构建（产物在 `dist/`，不入库）：
+
+```
+dist\CowboyTrader-Setup-1.0.0-x64.msi    58.9 MB
+SHA256 16D05E3F118DFE085FD17DEE4014B949E43CBCECB75F080A567EC54E71BAFE45
+```
+
+- 双击安装（当前用户安装，无需管理员权限，安装到 `%LOCALAPPDATA%\CowboyTrader`），
+  自动创建开始菜单 / 桌面「COWBOY 操盘手」快捷方式；无需安装 Python；
+- 本地已验证：静默安装退出码 0、快捷方式与安装文件正确、安装后程序可启动；卸载退出码 0、目录与快捷方式清除；
+- 重新打包：`powershell -ExecutionPolicy Bypass -File packaging\build_all.ps1`
+  （需要 `.venv` 与带 `msilib` 的 Python 3.12；详见 [packaging/README.md](packaging/README.md)）。
+
+**GitHub 发布**：`.github/workflows/build-msi.yml` 会在推送 `v*` tag 时自动构建 MSI 并创建 Release；
+当前环境无法访问 GitHub 且无远端仓库/凭据，因此**尚未推送，也没有可用的 GitHub 下载 URL**。
+网络可用后执行：
+
+```powershell
+git remote add origin https://github.com/<你的用户名>/<仓库名>.git
+git push -u origin master
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+之后的下载链接形如
+`https://github.com/<你的用户名>/<仓库名>/releases/download/v1.0.0/CowboyTrader-Setup-1.0.0-x64.msi`。
+
 ## 环境说明
 
 项目原本依赖 IntelliJ 里指向另一个项目（`VedioGen/modules/.venv`）的解释器。

@@ -6,6 +6,7 @@ __pycache__/
 .pytest_tmp/
 tests/_tmp_*
 .venv/
+.venv-ci/
 venv/
 build/
 dist/

@@ -1,0 +1,64 @@
+name: Build Windows MSI
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12 (x64)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: "x64"
+
+      - name: Install runtime dependencies for packaging
+        shell: pwsh
+        run: |
+          python -m venv .venv-ci
+          .venv-ci\Scripts\python.exe -m pip install --upgrade pip
+          .venv-ci\Scripts\python.exe -m pip install PySide6==6.10.1 pandas==2.3.3 numpy==2.3.4
+
+      - name: Assemble portable distribution
+        shell: pwsh
+        run: .venv-ci\Scripts\python.exe packaging\build_dist.py
+
+      - name: Build MSI (msilib)
+        shell: pwsh
+        run: python packaging\build_msi.py
+
+      - name: Verify MSI artifact
+        shell: pwsh
+        run: |
+          Get-ChildItem dist\*.msi | Format-Table Name, Length
+          if (-not (Test-Path "dist\CowboyTrader-Setup-1.0.0-x64.msi")) { throw "MSI was not produced" }
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CowboyTrader-MSI
+          path: dist/*.msi
+
+      - name: Publish GitHub Release (tag only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $msi = (Get-ChildItem dist\*.msi | Select-Object -First 1).FullName
+          gh release create $tag $msi --title "COWBOY 操盘手 $tag" --notes-file packaging\RELEASE_NOTES.md
+          if ($LASTEXITCODE -ne 0) {
+            gh release upload $tag $msi --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
+          }
