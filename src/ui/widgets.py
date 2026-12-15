@@ -272,21 +272,21 @@ class PortfolioPanel(Card):
         self.stat = StatPair([
             ("总资产", "total"), ("可用资金", "cash"),
             ("持仓市值", "market"), ("持仓/可卖", "position"),
-            ("成本/现价", "cost"), ("浮动盈亏", "unrealized"),
+            ("成本/现价", "cost"), ("总盈亏", "total_pnl"),
             ("今日盈亏", "today"), ("总收益率", "return"),
         ], columns=2)
         self.add_row(self.stat)
         self.setFixedHeight(205)
 
     def update_account(self, *, total, cash, market_value, position, tradable,
-                       avg_cost, price, unrealized, today_pnl, total_return) -> None:
+                       avg_cost, price, total_pnl, today_pnl, total_return) -> None:
         self.stat.set("total", fmt_money(total))
         self.stat.set("cash", fmt_money(cash))
         self.stat.set("market", fmt_money(market_value))
         self.stat.set("position", f"{fmt_compact(position)} / {fmt_compact(tradable)}",
                       theme.TEXT)
         self.stat.set("cost", f"{avg_cost:.2f} / {price:.2f}")
-        self.stat.set("unrealized", f"{unrealized:+,.2f}", color_for(unrealized))
+        self.stat.set("total_pnl", f"{total_pnl:+,.2f}", color_for(total_pnl))
         self.stat.set("today", f"{today_pnl:+,.2f}", color_for(today_pnl))
         self.stat.set("return", f"{total_return:+.2f}%", color_for(total_return))
 
@@ -314,11 +314,13 @@ class TradeTicket(Card):
             row.addWidget(edit, 1)
             minus = plus = None
             if with_step:
-                minus = QPushButton("－")
-                minus.setFixedWidth(26)
+                minus = QPushButton("-")
+                minus.setObjectName("stepButton")
+                minus.setFixedWidth(28)
                 minus.setFixedHeight(28)
-                plus = QPushButton("＋")
-                plus.setFixedWidth(26)
+                plus = QPushButton("+")
+                plus.setObjectName("stepButton")
+                plus.setFixedWidth(28)
                 plus.setFixedHeight(28)
                 row.addWidget(minus)
                 row.addWidget(plus)
@@ -557,16 +559,14 @@ class PositionsPanel(_TablePanel):
     """持仓（单标的）。"""
 
     def __init__(self, title: str = "持仓", parent=None):
-        _TablePanel.__init__(self, title, ["代码", "持仓", "可卖", "成本", "现价", "浮盈"], parent)
+        _TablePanel.__init__(self, title, ["持仓", "可卖", "成本", "现价"], parent)
 
-    def update_position(self, symbol: str, total: int, tradable: int,
-                        avg_cost: float, price: float, unrealized: float) -> None:
+    def update_position(self, total: int, tradable: int,
+                        avg_cost: float, price: float) -> None:
         self.table.setRowCount(1)
-        pnl_text = ("+" if unrealized >= 0 else "-") + fmt_compact(abs(unrealized))
-        self._set_row(0, [symbol, fmt_compact(total), fmt_compact(tradable),
-                          f"{avg_cost:.2f}", f"{price:.2f}", pnl_text],
-                      [theme.TEXT, theme.TEXT, theme.TEXT, theme.TEXT_DIM,
-                       theme.TEXT, color_for(unrealized)])
+        self._set_row(0, [fmt_compact(total), fmt_compact(tradable),
+                          f"{avg_cost:.2f}", f"{price:.2f}"],
+                      [theme.TEXT, theme.TEXT, theme.TEXT_DIM, theme.TEXT])
 
 
 def _configure_table(columns: Sequence[str]) -> QTableWidget:

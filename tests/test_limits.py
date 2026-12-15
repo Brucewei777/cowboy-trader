@@ -115,6 +115,7 @@ def test_intraday_session_half_hour_and_bucket_aggregation():
     engine.submit_order("BUY", Decimal("7.06"), 200, str(buyer.user_id))
     assert engine.bucket_volumes[0] == 300       # 第 10 个 tick 的成交仍属于第 1 段
     assert engine.bucket_closes[0] == 7.06
+    assert abs(engine.bucket_amounts[0] - (100 * 7.05 + 200 * 7.06)) < 1e-6
 
     engine.tick()                      # 第 11 个 tick → 进入第 2 个聚合段
     engine.submit_order("SELL", Decimal("7.07"), 300, str(seller.user_id))

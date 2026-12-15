@@ -101,6 +101,7 @@ class StockMatchingEngine:
             1, (int(self.config.ticks_per_day) + self.chart_point_ticks - 1)
             // self.chart_point_ticks)
         self.bucket_volumes: List[int] = [0] * self.bucket_count
+        self.bucket_amounts: List[float] = [0.0] * self.bucket_count
         self.bucket_closes: List[Optional[float]] = [None] * self.bucket_count
         self.tick_count: int = 0
         self.last_reject_reason: str = ""
@@ -131,6 +132,7 @@ class StockMatchingEngine:
         self.price_vol = Decimal("0")
         self.vwap = float(self.open_price)
         self.bucket_volumes = [0] * self.bucket_count
+        self.bucket_amounts = [0.0] * self.bucket_count
         self.bucket_closes = [None] * self.bucket_count
         self.tick_count = 0
         self.price_path = [{"day": self.sim_start, "close": float(self.current_price)}]
@@ -318,6 +320,8 @@ class StockMatchingEngine:
             bucket = (max(1, self.tick_count) - 1) // self.chart_point_ticks
             bucket = max(0, min(bucket, self.bucket_count - 1))
             self.bucket_volumes[bucket] += qty
+            if self.bucket_amounts:
+                self.bucket_amounts[bucket] += float(price) * qty
             if self.bucket_closes:
                 self.bucket_closes[bucket] = float(price)
         if self.reference_alpha > 0:

@@ -29,7 +29,7 @@ import MainUI  # noqa: E402
 
 
 def main() -> int:
-    out_png = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs" / "ui_v17.png"
+    out_png = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs" / "ui_v18.png"
     window = MainUI.StockTraderUI()
     window.resize(1520, 1020)
     window.show()

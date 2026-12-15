@@ -167,10 +167,6 @@ class StockTraderUI(QMainWindow):
         brand.setObjectName("brand")
         layout.addWidget(brand)
 
-        self.symbol_label = QLabel(self.config.symbol)
-        self.symbol_label.setObjectName("symbol")
-        layout.addWidget(self.symbol_label)
-
         self.price_label = QLabel("--")
         self.price_label.setObjectName("bigPrice")
         layout.addWidget(self.price_label)
@@ -301,7 +297,6 @@ class StockTraderUI(QMainWindow):
                                          len(self.market.date_array) - 1)]
         midnight = datetime.strptime(day, "%Y-%m-%d")
         row = {
-            "股票代码": self.config.symbol,
             "Open": float(kline.get("Open", 0)),
             "Close": float(kline.get("Close", 0)),
             "High": float(kline.get("High", 0)),
@@ -382,10 +377,10 @@ class StockTraderUI(QMainWindow):
             session_start = datetime(today.year, today.month, today.day, 9, 30)
             session_end = session_start + timedelta(minutes=engine.trade_minutes)
 
-        # 分时折线只画「每 10 个 tick 一个点」：该 10 个 tick 结束时的成交价（09:30:10、09:30:20…），
+        # 分时折线只画「每 10 个 tick 一个点」：该 10 个 tick 结束时的成交价（09:30:15、09:30:30…），
         # 不是每个 tick 一个点。当前未走完的 10 tick 要等结束后才出现新点。
         series = []
-        index_series = []
+        avg_series = []
         if engine.sim_start is not None and engine.sim_time is not None:
             completed = min(engine.tick_count // engine.chart_point_ticks,
                             engine.bucket_count)
@@ -393,28 +388,24 @@ class StockTraderUI(QMainWindow):
                 (engine.sim_end - engine.sim_start).total_seconds()
                 / max(1, engine.bucket_count), 1.0)
             prev_close = float(engine.close_price or engine.open_price)
+            cum_amount = 0.0
+            cum_volume = 0
             for i in range(completed):
                 close = engine.bucket_closes[i]
                 if close is None:                # 该段没有成交：沿用上一段收盘
                     close = prev_close
-                series.append((engine.sim_start
-                               + timedelta(seconds=(i + 1) * bucket_seconds),
-                               float(close)))
-                prev_close = float(close)
-            # 大盘同样按每 10 tick 取该段最后一点，和个股折线一一对应
-            path = [point for point in self.market.index.path
-                    if point["day"] is not None]
-            pointer = 0
-            for i in range(completed):
                 end_time = engine.sim_start + timedelta(seconds=(i + 1) * bucket_seconds)
-                while pointer + 1 < len(path) and path[pointer + 1]["day"] <= end_time:
-                    pointer += 1
-                if path and path[pointer]["day"] <= end_time:
-                    index_series.append((end_time, float(path[pointer]["close"])))
+                series.append((end_time, float(close)))
+                prev_close = float(close)
+                # 分时均价 = 截至该段结束的累计成交额 / 累计成交量（VWAP）
+                cum_volume += int(engine.bucket_volumes[i])
+                cum_amount += float(engine.bucket_amounts[i])
+                avg_price = (cum_amount / cum_volume) if cum_volume > 0 else float(close)
+                avg_series.append((end_time, avg_price))
 
-        self.intraday_chart.set_data(series, index_series,
+        self.intraday_chart.set_data(series, avg_series,
                                      float(engine.open_price),
-                                     f"分时 · {self.config.symbol}",
+                                     "分时",
                                      session_start=session_start,
                                      session_end=session_end,
                                      prev_close=float(engine.close_price),
@@ -422,8 +413,7 @@ class StockTraderUI(QMainWindow):
                                      bucket_volumes=[v / self.config.lot_size
                                                      for v in engine.bucket_volumes])
         if self.recent_kline is not None and len(self.recent_kline):
-            self.kline_chart.set_data(self.recent_kline,
-                                      f"日K · {self.config.symbol}")
+            self.kline_chart.set_data(self.recent_kline, "日K")
 
     def _update_side(self, engine) -> None:
         asks = [(float(self.market.engine.asks[level][0].price),
@@ -453,15 +443,15 @@ class StockTraderUI(QMainWindow):
         master = self.market.master_account
         market_value = price * master.total_stocks
         total = master.get_portfolio_value(engine.current_price)
-        # 浮动盈亏 = 持仓市值 − 持仓成本（此前误算成「总资产 − 现金」，等于持仓市值）
-        unrealized = float(master.unrealized_pnl(engine.current_price))
+        # 总盈亏 = 当前总资产 − 初始总资产
+        total_pnl = total - self.initial_equity
         avg_cost = float(master.average_cost)
         today_pnl = total - self.day_start_equity
-        total_return = (total - self.initial_equity) / self.initial_equity * 100
+        total_return = total_pnl / self.initial_equity * 100
         self.portfolio.update_account(
             total=total, cash=master.cash, market_value=market_value,
             position=master.total_stocks, tradable=master.tradable_stocks,
-            avg_cost=avg_cost, price=price, unrealized=float(unrealized),
+            avg_cost=avg_cost, price=price, total_pnl=float(total_pnl),
             today_pnl=float(today_pnl), total_return=float(total_return))
         self.ticket.refresh_context(price, float(engine.best_bid_price() or 0),
                                     float(engine.best_ask_price() or 0),
@@ -470,10 +460,9 @@ class StockTraderUI(QMainWindow):
     def _update_records(self, engine) -> None:
         master = self.market.master_account
         price = float(engine.current_price)
-        unrealized = float(master.unrealized_pnl(engine.current_price))
         self.positions_panel.update_position(
-            self.config.symbol, master.total_stocks, master.tradable_stocks,
-            float(master.average_cost), price, unrealized)
+            master.total_stocks, master.tradable_stocks,
+            float(master.average_cost), price)
         if self.orders_dialog is not None and self.orders_dialog.isVisible():
             self.orders_dialog.refresh(engine.open_orders_for(str(master.user_id)))
         if self.trades_dialog is not None and self.trades_dialog.isVisible():

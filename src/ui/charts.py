@@ -157,7 +157,7 @@ class IntradayChart(ChartBase):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._series: List[Tuple[datetime, float]] = []
-        self._index_series: List[Tuple[datetime, float]] = []
+        self._avg_series: List[Tuple[datetime, float]] = []
         self._open_price = 0.0
         self._prev_close = 0.0
         self._title = "分时"
@@ -166,14 +166,14 @@ class IntradayChart(ChartBase):
         self._bucket_volumes: List[float] = []
         self._current_price = 0.0
 
-    def set_data(self, series, index_series, open_price: float, title: str = "",
+    def set_data(self, series, avg_series, open_price: float, title: str = "",
                  session_start: Optional[datetime] = None,
                  session_end: Optional[datetime] = None,
                  prev_close: Optional[float] = None,
                  bucket_volumes: Optional[Sequence[float]] = None,
                  current_price: Optional[float] = None) -> None:
         self._series = list(series)
-        self._index_series = list(index_series)
+        self._avg_series = list(avg_series)
         self._open_price = float(open_price or 0.0)
         self._prev_close = float(prev_close or 0.0)
         self._session_start = session_start
@@ -315,19 +315,17 @@ class IntradayChart(ChartBase):
         painter.setPen(_pen(theme.ACCENT, 1.6))
         painter.drawPath(line)
 
-        # 大盘归一（以个股开盘价为基准）
-        if len(self._index_series) >= 2 and self._open_price > 0:
-            ivalues = [v for _t, v in self._index_series]
-            base = ivalues[0] or 1.0
-            ipath = QPainterPath()
-            for idx, (t, value) in enumerate(self._index_series):
-                point = QPointF(x_of(t), y_of(self._open_price * value / base))
+        # 分时均价（当日累计成交额 / 累计成交量，VWAP 曲线）
+        if len(self._avg_series) >= 2:
+            apath = QPainterPath()
+            for idx, (t, value) in enumerate(self._avg_series):
+                point = QPointF(x_of(t), y_of(value))
                 if idx == 0:
-                    ipath.moveTo(point)
+                    apath.moveTo(point)
                 else:
-                    ipath.lineTo(point)
-            painter.setPen(_pen(theme.GOLD, 1.1, dashed=True, alpha=210))
-            painter.drawPath(ipath)
+                    apath.lineTo(point)
+            painter.setPen(_pen(theme.GOLD, 1.2))
+            painter.drawPath(apath)
 
         # 昨收参考线（固定在价格区垂直正中）
         if reference > 0:
@@ -361,7 +359,7 @@ class IntradayChart(ChartBase):
 
         # 图例（放在价格区右上角，避免和标题/时段文字重叠）
         _text(painter, plot.right(), plot.top() + 12, "个股", theme.ACCENT, 9, align="right")
-        _text(painter, plot.right() - 34, plot.top() + 12, "大盘(归一)", theme.GOLD, 9, align="right")
+        _text(painter, plot.right() - 42, plot.top() + 12, "分时均价", theme.GOLD, 9, align="right")
 
         def label_at(x, y):
             frac = (x - plot.left()) / max(plot.width(), 1)

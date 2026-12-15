@@ -115,6 +115,17 @@ QPushButton#primaryButton {{
 }}
 QPushButton#primaryButton:hover {{ background-color: #79B8FF; }}
 QPushButton#ghostButton {{ background-color: transparent; padding: 4px 8px; }}
+QPushButton#stepButton {{
+    background-color: {PANEL_ALT};
+    border: 1px solid {BORDER};
+    border-radius: 4px;
+    padding: 0px;
+    font-size: 17px;
+    font-weight: 700;
+    color: {TEXT};
+}}
+QPushButton#stepButton:hover {{ border-color: {ACCENT}; color: {ACCENT}; }}
+QPushButton#stepButton:pressed {{ background-color: #0A0E15; }}
 QLineEdit {{
     background-color: {PANEL_ALT};
     border: 1px solid {BORDER};
