@@ -7,9 +7,9 @@
 
 | 文件 | 说明 | 大小 | SHA256 |
 |---|---|---|---|
-| `CowboyTrader_1.0.0.0_x64.msixupload` | **Store 提交容器**：ZIP，内含未签名的 `CowboyTrader_1.0.0.0_x64.msix` | 64,831,439 B | `0eea4812d096667e146557230757719498d8d156c1de8fd8763f5fc4a0d54e51` |
-| `CowboyTrader_1.0.0.0_x64.msix` | 未签名 MSIX（`makeappx pack` 直接产物） | 66,022,330 B | `3c9c88dd1fa7bcd4354c094365142691a2db1d3c6acdf5510da9731572d73835` |
-| `CowboyTrader_1.0.0.0_x64_signed.msix` | 自签名测试证书（`CN=CowboyTrader Dev`）签名，供旁加载测试 | 66,022,482 B | `d94f7e42c4563f7e6e8b45026e527bb744cf5039d0faac2d67d3b2c93fc3c978` |
+| `CowboyTrader_1.0.0.0_x64.msixupload` | **Store 提交容器**：ZIP，内含未签名的 `CowboyTrader_1.0.0.0_x64.msix` | 64,831,469 B | `be0c783515430ed25b01388ef2fe057f9cc766a23686caed2a9f10888e1e9bb3` |
+| `CowboyTrader_1.0.0.0_x64.msix` | 未签名 MSIX（`makeappx pack` 直接产物） | 66,022,371 B | `3f0b7435b8cad173b630ccc145fb613db1faf626c8319b06c5900e4fbd000bf0` |
+| `CowboyTrader_1.0.0.0_x64_signed.msix` | 用 Store Publisher 同名自签名测试证书（`CN=865C0DE1-97B0-4CC8-9775-8BBE4EA2D610`）签名，供旁加载测试 | 66,022,583 B | `fcc83d14829bf417f0490581493e2a5e591bf9d1e46d2a16da612ae122ee0661` |
 | `CowboyTraderDev.cer` | 自签名测试证书公钥 | 778 B | — |
 
 Release 下载页：
@@ -36,12 +36,12 @@ VS 的「创建应用包 → Microsoft Store」最终也是：
 本仓库用脚本复现同样流程：
 
 - **MakeAppx**：来自 `Microsoft.Windows.SDK.BuildTools` NuGet 包（`packaging/tools/sdk`，不提交，`fetch_msix_tools.py` 自动下载）；
-- **签名**：本机用 `signtool.exe` 对 APPX/MSIX 报 `This file format cannot be signed because it is not recognized`（对 PE 正常），因此改用开源 **Jsign 7.6**（`jsign-7.6.jar`，需要 Java）给旁加载副本签名；`Get-AuthenticodeSignature` 显示 `Valid`，签名者 `CN=CowboyTrader Dev`；
+- **签名**：本机 `signtool.exe` 对 APPX/MSIX 报 `This file format cannot be signed because it is not recognized`（对 PE 正常），因此改用开源 **Jsign 7.6**（`jsign-7.6.jar`，需要 Java）给旁加载副本签名；测试证书主题必须与清单 `Publisher` 一致（`CN=865C0DE1-97B0-4CC8-9775-8BBE4EA2D610`）。本机未把该证书装入受信任根，`Get-AuthenticodeSignature` 会显示 `UnknownError`；导入 `dist\CowboyTraderDev.cer` 到受信任根后才为 `Valid`；
 - **`.msixupload`**：Python `zipfile` 打成 ZIP（`ZIP_DEFLATED`），内容只有 `CowboyTrader_1.0.0.0_x64.msix`（未签名）。Python 应用没有 PDB，所以没有 `.appxsym`（VS 在无符号文件时同样不会生成；Store 的符号包是可选的）。
 
 ## MSIX 清单（`AppxManifest.xml`）
 
-- Identity：`Name="Brucewei777.CowboyTrader"`，`Version="1.0.0.0"`，`ProcessorArchitecture="x64"`，`Publisher="CN=CowboyTrader Dev"`，`PublisherDisplayName="Bruce Wei"`（已按 Partner Center 报错修正显示名；提交前还需把 Name/Publisher 换成产品标识页的值）；
+- Identity：`Name="BruceWei.4054CF738D09"`，`Version="1.0.0.0"`，`ProcessorArchitecture="x64"`，`Publisher="CN=865C0DE1-97B0-4CC8-9775-8BBE4EA2D610"`，`PublisherDisplayName="Bruce Wei"`，`DisplayName="新操盘手"`（已与 Partner Center「产品标识」及保留的应用名称对齐）；
 - 桌面全信任应用：`EntryPoint="Windows.FullTrustApplication"` + `<rescap:Capability Name="runFullTrust" />`；
 - 启动：`CowboyTrader.exe`（MSIX 专用启动器，启动 `python\pythonw.exe app\MainUI.py`）；
 - 图标：`Assets/` 下 `StoreLogo.png`、`Square44x44Logo.png`、`Square150x150Logo.png`、`Square310x310Logo.png`、`Wide310x150Logo.png`、`SmallTile.png`、`SplashScreen.png`（由脚本用 Pillow 生成）；
@@ -72,7 +72,7 @@ cd C:\private\Work\Cowboy
 
 说明：
 - `build_msix.py` 会重新运行 `build_dist.py --launcher packaging/launcher_msix.cs --out dist/CowboyTraderMsix`，然后复制到 `dist/msix-stage`、生成图标和 `AppxManifest.xml`；
-- 证书：脚本用 `New-SelfSignedCertificate` 创建/复用 `CN=CowboyTrader Dev`（CurrentUser\My），导出 `dist\CowboyTraderDev.cer` / `.pfx`（测试密码 `cowboy`），并尝试导入 `CurrentUser\TrustedPeople` / `CurrentUser\Root`；
+- 证书：脚本用 `New-SelfSignedCertificate` 创建/复用与清单 `Publisher` 同名的证书（当前为 `CN=865C0DE1-97B0-4CC8-9775-8BBE4EA2D610`，CurrentUser\My），导出 `dist\CowboyTraderDev.cer` / `.pfx`（测试密码 `cowboy`），并尝试导入 `CurrentUser\TrustedPeople` / `CurrentUser\Root`；
 - MakeAppx、证书库、AppX 部署在本机受限沙箱中需要非沙箱权限运行。
 
 ## 本地安装测试状态（重要）
@@ -80,7 +80,7 @@ cd C:\private\Work\Cowboy
 - **已验证**：
   - `makeappx pack` 成功；`makeappx unpack` 可还原全部 4859 个文件；
   - `.msixupload` 是合法 ZIP，内部 `CowboyTrader_1.0.0.0_x64.msix` 与单独未签名包逐字节一致；
-  - 已签名副本包含 `AppxSignature.p7x`，`Get-AuthenticodeSignature` 状态 `Valid`，签名者 `CN=CowboyTrader Dev`；
+  - 已签名副本包含 `AppxSignature.p7x`，签名者为 `CN=865C0DE1-97B0-4CC8-9775-8BBE4EA2D610`（本机未把新证书装入受信任根，`Get-AuthenticodeSignature` 显示 `UnknownError`；把 `CowboyTraderDev.cer` 装入受信任根后为 `Valid`）；
   - 包内应用本体在 `dist/CowboyTraderMsix` 下可离屏启动、正常运行，`COWBOY_SAVE_DIR` 覆盖生效（存档写到指定目录，不写安装目录）。
 - **未能在这台机器完成**：`Add-AppxPackage` 安装签名 MSIX。
   本机不是管理员且未启用开发者模式；`Add-AppxPackage` 要求签名根证书位于**本机**受信任根（`0x800B0109`），
@@ -104,14 +104,29 @@ cd C:\private\Work\Cowboy
 
 > 不要直接双击 `.msixupload`（它是给 Partner Center 的上传容器，不是安装包）；本地安装用 `_signed.msix`。
 
-## 提交 Microsoft Store 前必须替换的身份
+## 提交 Microsoft Store 的身份（已对齐）
 
-当前 `IDENTITY_NAME = "Brucewei777.CowboyTrader"`、`PUBLISHER = "CN=CowboyTrader Dev"`、`PUBLISHER_DISPLAY = "COWBOY"` 是**开发占位身份**。
-正式提交需：
-1. 在 Partner Center 保留应用名称，拿到 `Identity Name`、`Publisher`、`PublisherDisplayName`；
-2. 修改 `packaging/build_msix.py` 顶部常量（或 `AppxManifest.xml` 模板）后重新构建；
-3. 用 Partner Center 自己的签名证书（或直接上传未签名 `.msixupload`，由 Store 重新签名）提交。
-4. 若需要符号包 `.appxsym`：当前 Python 载荷无 PDB，故未生成；可选。
+当前 `packaging/build_msix.py` 常量已经是 Partner Center 的值：
+
+```python
+IDENTITY_NAME = "BruceWei.4054CF738D09"          # 标识名称
+PUBLISHER = "CN=865C0DE1-97B0-4CC8-9775-8BBE4EA2D610"
+PUBLISHER_DISPLAY = "Bruce Wei"                   # 发布者显示名称
+DISPLAY_NAME = "新操盘手"                          # 保留的应用显示名称
+```
+
+生成包的系列名应为 `BruceWei.4054CF738D09_kzj7dt9zjqka0`；`Package/Properties/DisplayName` 与
+`uap:VisualElements DisplayName` 均为 `新操盘手`。若 Partner Center 产品标识/保留名称变化，用命令行覆盖后重建：
+
+```powershell
+.venv\Scripts\python.exe packaging\build_msix.py --skip-dist ^
+  --identity "BruceWei.4054CF738D09" ^
+  --publisher "CN=865C0DE1-97B0-4CC8-9775-8BBE4EA2D610" ^
+  --publisher-display "Bruce Wei" --display-name "新操盘手"
+```
+
+说明：本地测试证书只是供旁加载验证用；提交 Store 直接上传**未签名**的 `.msixupload`，由 Store 重签。
+若需要符号包 `.appxsym`：当前 Python 载荷无 PDB，故未生成；可选。
 
 ## 与 MSI 的关系
 

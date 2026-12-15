@@ -33,12 +33,13 @@ ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 PACKAGING = ROOT / "packaging"
 
-# ---- MSIX 身份（开发/旁加载用；提交 Store 时替换成 Partner Center 保留的 Identity/Publisher）----
-IDENTITY_NAME = "Brucewei777.CowboyTrader"
-PUBLISHER = "CN=CowboyTrader Dev"
+# ---- MSIX 身份（与 Partner Center「产品管理 → 产品标识」一致）----
+IDENTITY_NAME = "BruceWei.4054CF738D09"
+PUBLISHER = "CN=865C0DE1-97B0-4CC8-9775-8BBE4EA2D610"
 PUBLISHER_DISPLAY = "Bruce Wei"
-DISPLAY_NAME = "COWBOY 操盘手"
-DESCRIPTION = "COWBOY 操盘手 · A 股模拟交易游戏"
+# 必须是 Partner Center 里已保留的应用显示名称
+DISPLAY_NAME = "新操盘手"
+DESCRIPTION = "新操盘手 · A 股模拟交易游戏"
 MSIX_VERSION = "1.0.0.0"
 MSIX_BASENAME = f"CowboyTrader_{MSIX_VERSION}_x64"
 
@@ -151,7 +152,8 @@ def write_assets(assets: Path) -> None:
     splash.resize((620, 300), Image.LANCZOS).save(assets / "SplashScreen.png")
 
 
-def build_manifest() -> str:
+def build_manifest(identity: str, publisher: str, publisher_display: str,
+                   display_name: str) -> str:
     def attr(value: str) -> str:
         return value.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
 
@@ -161,10 +163,10 @@ def build_manifest() -> str:
     xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
     xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
     IgnorableNamespaces="uap rescap">
-  <Identity Name="{attr(IDENTITY_NAME)}" Publisher="{attr(PUBLISHER)}" Version="{MSIX_VERSION}" ProcessorArchitecture="x64" />
+  <Identity Name="{attr(identity)}" Publisher="{attr(publisher)}" Version="{MSIX_VERSION}" ProcessorArchitecture="x64" />
   <Properties>
-    <DisplayName>{attr(DISPLAY_NAME)}</DisplayName>
-    <PublisherDisplayName>{attr(PUBLISHER_DISPLAY)}</PublisherDisplayName>
+    <DisplayName>{attr(display_name)}</DisplayName>
+    <PublisherDisplayName>{attr(publisher_display)}</PublisherDisplayName>
     <Logo>Assets\\StoreLogo.png</Logo>
   </Properties>
   <Dependencies>
@@ -176,7 +178,7 @@ def build_manifest() -> str:
   </Resources>
   <Applications>
     <Application Id="App" Executable="CowboyTrader.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="{attr(DISPLAY_NAME)}" Description="{attr(DESCRIPTION)}"
+      <uap:VisualElements DisplayName="{attr(display_name)}" Description="{attr(DESCRIPTION)}"
           BackgroundColor="transparent"
           Square150x150Logo="Assets\\Square150x150Logo.png"
           Square44x44Logo="Assets\\Square44x44Logo.png">
@@ -253,13 +255,13 @@ def run(cmd: list[str], **kw) -> None:
     subprocess.run([str(c) for c in cmd], check=True, **kw)
 
 
-def ensure_test_cert() -> tuple[str, Path]:
-    """创建/获取 CN=CowboyTrader Dev 代码签名证书，导出 .cer/.pfx 并信任（CurrentUser）。"""
+def ensure_test_cert(subject: str) -> tuple[str, Path]:
+    """创建/获取与清单 Publisher 同名的代码签名证书，导出 .cer/.pfx 并信任（CurrentUser）。"""
     cer = DIST / "CowboyTraderDev.cer"
     pfx = DIST / "CowboyTraderDev.pfx"
     ps = r'''
 $ErrorActionPreference = "Stop"
-$subject = "CN=CowboyTrader Dev"
+$subject = "__SUBJECT__"
 $cert = Get-ChildItem Cert:\CurrentUser\My |
     Where-Object { $_.Subject -eq $subject -and $_.HasPrivateKey -and $_.NotAfter -gt (Get-Date).AddDays(30) } |
     Sort-Object NotAfter -Descending | Select-Object -First 1
@@ -275,7 +277,7 @@ Export-PfxCertificate -Cert $cert -FilePath "__PFX__" -Password $pwd -Force | Ou
 try { Import-Certificate -FilePath $cerPath -CertStoreLocation "Cert:\CurrentUser\TrustedPeople" -ErrorAction Stop | Out-Null } catch { Write-Host "trustedpeople warn: $($_.Exception.Message)" }
 try { Import-Certificate -FilePath $cerPath -CertStoreLocation "Cert:\CurrentUser\Root" -ErrorAction Stop | Out-Null } catch { Write-Host "root warn: $($_.Exception.Message)" }
 Write-Output $cert.Thumbprint
-'''.replace("__CER__", str(cer)).replace("__PFX__", str(pfx))
+'''.replace("__CER__", str(cer)).replace("__PFX__", str(pfx)).replace("__SUBJECT__", subject)
     proc = subprocess.run(
         ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
         check=True, capture_output=True, text=True)
@@ -294,7 +296,13 @@ def main() -> int:
     parser.add_argument("--skip-dist", action="store_true", help="跳过 build_dist（复用 dist/CowboyTraderMsix）")
     parser.add_argument("--dist", default=str(DIST / "CowboyTraderMsix"))
     parser.add_argument("--stage", default=str(DIST / "msix-stage"))
+    parser.add_argument("--identity", default=os.environ.get("MSIX_IDENTITY", IDENTITY_NAME))
+    parser.add_argument("--publisher", default=os.environ.get("MSIX_PUBLISHER", PUBLISHER))
+    parser.add_argument("--publisher-display", default=os.environ.get("MSIX_PUBLISHER_DISPLAY", PUBLISHER_DISPLAY))
+    parser.add_argument("--display-name", default=os.environ.get("MSIX_DISPLAY_NAME", DISPLAY_NAME))
     args = parser.parse_args()
+    print(f"Identity: {args.identity} | Publisher: {args.publisher}")
+    print(f"PublisherDisplayName: {args.publisher_display} | DisplayName: {args.display_name}")
 
     dist_dir = Path(args.dist)
     stage = Path(args.stage)
@@ -318,7 +326,9 @@ def main() -> int:
     shutil.copytree(dist_dir, stage,
                     ignore=shutil.ignore_patterns("saves", "__pycache__", "*.pyc"))
     write_assets(stage / "Assets")
-    (stage / "AppxManifest.xml").write_text(build_manifest(), encoding="utf-8")
+    (stage / "AppxManifest.xml").write_text(
+        build_manifest(args.identity, args.publisher, args.publisher_display,
+                       args.display_name), encoding="utf-8")
 
     unsigned = DIST / f"{MSIX_BASENAME}.msix"
     signed = DIST / f"{MSIX_BASENAME}_signed.msix"
@@ -331,7 +341,7 @@ def main() -> int:
     run([makeappx, "pack", "/d", stage, "/p", unsigned, "/o"])
 
     print("[4/6] 生成本机自签名测试证书并用 Jsign 签名旁加载副本")
-    thumb, pfx = ensure_test_cert()
+    thumb, pfx = ensure_test_cert(args.publisher)
     shutil.copy2(unsigned, signed)
     jsign_tmp = DIST / "jsign-tmp"
     jsign_tmp.mkdir(parents=True, exist_ok=True)
